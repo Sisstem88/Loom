@@ -548,8 +548,10 @@ function renderLocalModels(data) {
     const badges = [];
     if (m.isLoaded) badges.push('<span class="badge ok">Loaded</span>');
     if (m.isStartup) badges.push('<span class="badge ok">Startup Default</span>');
+    if (m.shardCount > 1) badges.push(`<span class="badge">${m.shardCount} shards</span>`);
     if (m.hasVision) badges.push('<span class="badge">Vision (mmproj)</span>');
     if (m.isOrphanMmproj) badges.push('<span class="badge warn">Unused mmproj</span>');
+    if (m.isSidecarMtp) badges.push('<span class="badge warn">MTP sidecar (not standalone)</span>');
     if (m.isDownloading) badges.push('<span class="badge warn">Downloading</span>');
 
     const presetsHtml = (m.presets || [])
@@ -570,9 +572,9 @@ function renderLocalModels(data) {
           ${badges.join('')}
         </div>
         <div class="row-gap">
-          ${!m.isOrphanMmproj && m.presets?.[0] && !m.isLoaded ? '<button type="button" class="btn-ghost btn-xs load-model-btn">Load</button>' : ''}
+          ${!m.isOrphanMmproj && !m.isSidecarMtp && m.presets?.[0] && !m.isLoaded ? '<button type="button" class="btn-ghost btn-xs load-model-btn">Load</button>' : ''}
           ${
-            !m.isOrphanMmproj
+            !m.isOrphanMmproj && !m.isSidecarMtp
               ? `<select class="hud-select mono local-ctx-select" title="Target context window (larger contexts enable --fit RAM spill)">
                   <option value="auto">Ctx: Auto</option>
                   <option value="32768">Ctx: 32k</option>
@@ -650,10 +652,11 @@ function renderLocalModels(data) {
     }
 
     card.querySelector('.delete-model-btn').onclick = async () => {
+      const shardNote = m.shardCount > 1 ? ` (${m.shardCount} shards)` : '';
       const extraMm = m.mmproj?.length ? ` + ${m.mmproj.map((x) => x.filename).join(', ')}` : '';
       const presetNames = m.presets?.map((p) => p.id).join(', ') || 'none';
       const ok = confirm(
-        `Fully remove ${m.filename}${extraMm}?\n\nThis will:\n• Stop llama-server if loaded\n• Delete the model file(s) (${formatBytes(m.totalSizeBytes)})\n• Remove presets (${presetNames}) from model-configs.ini`
+        `Fully remove ${m.filename}${shardNote}${extraMm}?\n\nThis will:\n• Stop llama-server if loaded\n• Delete all model shard(s) and companion file(s) (${formatBytes(m.totalSizeBytes)})\n• Remove presets (${presetNames}) from model-configs.ini`
       );
       if (!ok) return;
       try {
@@ -662,7 +665,7 @@ function renderLocalModels(data) {
         populateSettingsForm(state.settings);
         await refreshLocalModels();
         setTimeout(() => callbacks.onRefreshLlamaStatus?.(), 1500);
-        if (res.nextDefaultPreset) el('model-select').value = res.nextDefaultPreset;
+        el('model-select').value = res.nextDefaultPreset || '';
       } catch (err) {
         alert(`Failed to remove model: ${err.message}`);
       }
