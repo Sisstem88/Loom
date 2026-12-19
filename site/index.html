@@ -4,28 +4,77 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Loom — Local-First Spatial AI Studio | SISSTEM88</title>
-  <meta name="description" content="A fast, private spatial AI studio that runs locally on your machine — offline and zero build." />
+  <meta name="description" content="Branchable spatial DAG AI studio that runs locally on Node.js and llama.cpp — private, offline, and runs from source with no bundler step." />
   <meta name="theme-color" content="#F5F6F7" />
   <link rel="canonical" href="https://sisstem88.github.io/Loom/" />
   <link rel="icon" type="image/png" href="./favicon.png" />
 
   <!-- Open Graph & Twitter Card -->
   <meta property="og:title" content="Loom — Local-First Spatial AI Studio" />
-  <meta property="og:description" content="Interactive spatial DAG conversations on top of llama.cpp — private, offline, and zero build." />
+  <meta property="og:description" content="Branchable spatial DAG conversations on top of llama.cpp — private, offline, developer setup from source with no bundler step." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://sisstem88.github.io/Loom/" />
-  <meta property="og:image" content="https://sisstem88.github.io/Loom/favicon.png" />
-  <meta name="twitter:card" content="summary" />
+  <meta property="og:image" content="https://sisstem88.github.io/Loom/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Loom — Local-First Spatial AI Studio" />
-  <meta name="twitter:description" content="Interactive spatial DAG conversations on top of llama.cpp — private, offline, and zero build." />
-  <meta name="twitter:image" content="https://sisstem88.github.io/Loom/favicon.png" />
+  <meta name="twitter:description" content="Branchable spatial DAG conversations on top of llama.cpp — private, offline, developer setup from source." />
+  <meta name="twitter:image" content="https://sisstem88.github.io/Loom/og-image.png" />
 
-  <!-- Google Fonts: Space Grotesk (700), Inter (400, 500, 600), JetBrains Mono (400, 500) -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet" />
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "Loom",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "Linux, macOS, Windows",
+      "softwareVersion": "1.0.1",
+      "license": "https://opensource.org/licenses/MIT",
+      "url": "https://sisstem88.github.io/Loom/",
+      "downloadUrl": "https://github.com/Sisstem88/Loom",
+      "image": "https://sisstem88.github.io/Loom/og-image.png",
+      "author": {
+        "@type": "Person",
+        "name": "James Edwards",
+        "url": "https://github.com/AnxAnd"
+      },
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "GBP"
+      }
+    }
+  </script>
 
   <style>
+    /* ===================================================================== */
+    /* 0. SELF-HOSTED FONTS (Zero third-party font requests)                 */
+    /* ===================================================================== */
+    @font-face {
+      font-family: 'Inter';
+      font-style: normal;
+      font-weight: 400 600;
+      font-display: swap;
+      src: url('./fonts/inter-400.woff2') format('woff2');
+    }
+
+    @font-face {
+      font-family: 'JetBrains Mono';
+      font-style: normal;
+      font-weight: 400 500;
+      font-display: swap;
+      src: url('./fonts/jetbrains-mono-400.woff2') format('woff2');
+    }
+
+    @font-face {
+      font-family: 'Space Grotesk';
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url('./fonts/space-grotesk-700.woff2') format('woff2');
+    }
+
     /* ===================================================================== */
     /* 1. DESIGN TOKENS & RESET (Swiss-Grid Architectural System)            */
     /* ===================================================================== */
@@ -160,10 +209,15 @@
       perspective: 800px;
       width: 84px;
       height: 84px;
+      display: block;
       border-radius: 19px;
       overflow: visible;
       cursor: pointer;
       user-select: none;
+      background: none;
+      border: 0;
+      padding: 0;
+      font: inherit;
       -webkit-tap-highlight-color: transparent;
     }
 
@@ -440,6 +494,64 @@
       color: var(--text-ink);
     }
 
+    .setup-requirements {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      line-height: 1.55;
+      color: var(--text-slate);
+    }
+
+    .preview-section {
+      padding-bottom: 56px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .preview-frame {
+      border: 1px solid var(--border-hairline);
+      border-radius: 4px;
+      overflow: hidden;
+      background-color: #111315;
+    }
+
+    .preview-frame img {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    .preview-caption-row {
+      margin-top: 16px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+      padding: 18px 20px;
+      background-color: #FFFFFF;
+      border: 1px solid var(--border-hairline);
+      border-radius: 3px;
+    }
+
+    .note-eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.6875rem;
+      font-weight: 500;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--text-slate);
+      margin-bottom: 6px;
+    }
+
+    .note-body {
+      font-size: 0.9rem;
+      line-height: 1.55;
+      color: var(--text-ink);
+    }
+
+    @media (max-width: 720px) {
+      .preview-caption-row {
+        grid-template-columns: 1fr;
+      }
+    }
+
     /* ===================================================================== */
     /* 4. SINGLE-COLUMN VERTICAL LIST SWISS-GRID PILLARS SECTION             */
     /* ===================================================================== */
@@ -650,12 +762,11 @@
 
         <!-- Left Column: Exploded Isometric App Icon -->
         <div class="hero-icon-col">
-          <div id="loom-iso-trigger"
-               class="loom-iso-stage"
-               role="button"
-               tabindex="0"
-               aria-pressed="false"
-               aria-label="Loom application icon — hover or tap to inspect DAG layers in exploded isometric view">
+          <button type="button"
+                  id="loom-iso-trigger"
+                  class="loom-iso-stage"
+                  aria-pressed="false"
+                  aria-label="Loom application icon — hover or tap to inspect DAG layers in exploded isometric view">
             <div class="loom-iso-stack">
 
               <!-- Layer Base (Z = 0px): Obsidian Rounded Squircle Tile & Radial Glow -->
@@ -705,25 +816,25 @@
               </svg>
 
             </div>
-          </div>
+          </button>
         </div>
 
         <!-- Right Column: Eyebrow, Cipher Title, Subtitle & Quick Start Switcher -->
         <div>
           <p class="hero-eyebrow">
-            LOCAL-FIRST SPATIAL AI STUDIO
+            LOCAL-FIRST SPATIAL AI STUDIO &middot; EARLY ACCESS (v1.0.1)
           </p>
 
           <h1 id="hero-title"
               data-cipher="Loom"
               data-cipher-duration="620"
-              tabindex="0"
+              aria-label="Loom"
               class="hero-title">
             Loom
           </h1>
 
           <p class="hero-description">
-            A fast, private spatial AI studio that runs locally on your machine&mdash;offline and zero build.
+            A fast, private spatial AI studio that runs locally on your machine&mdash;offline, MIT-licensed, and run from source with no frontend bundler step.
           </p>
 
           <div class="hero-actions">
@@ -732,7 +843,7 @@
                  target="_blank"
                  rel="noopener noreferrer"
                  class="btn-primary">
-                Clone on GitHub &#8599;
+                Developer Setup on GitHub &#8599;
               </a>
               <a href="https://github.com/Sisstem88/Loom/blob/main/README.md#quick-start"
                  target="_blank"
@@ -743,7 +854,7 @@
             </div>
 
             <div class="setup-meta-stack">
-              <div class="setup-selector-row" role="group" aria-label="Choose setup command">
+              <div class="setup-selector-row" role="group" aria-label="Choose developer setup command">
                 <button type="button" class="setup-selector-btn" data-setup="clone" aria-pressed="true">Clone &amp; Run</button>
                 <span class="setup-sep" aria-hidden="true">&middot;</span>
                 <button type="button" class="setup-selector-btn" data-setup="llama" aria-pressed="false">llama-server</button>
@@ -769,10 +880,40 @@
                 <code id="setup-command-text" class="command-text" aria-live="polite">git clone https://github.com/Sisstem88/Loom.git &amp;&amp; cd Loom &amp;&amp; npm install &amp;&amp; npm start</code>
                 <button type="button" id="copy-cmd-btn" class="copy-cmd-btn">Copy</button>
               </div>
+              <p class="setup-requirements">
+                Developer setup &middot; Requires Node.js 20+, git, and llama-server (from llama.cpp). ~100 MB disk for Loom + 6&ndash;16 GB RAM/VRAM for local GGUF models.
+              </p>
             </div>
           </div>
         </div>
 
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- 2B. APPLICATION SCREENSHOT & PERSONAL NOTE                          -->
+      <!-- =================================================================== -->
+      <section aria-label="Application preview" class="preview-section">
+        <div class="preview-frame">
+          <img src="./assets/loom-preview.png"
+               alt="Loom spatial DAG canvas showing Prompt, Reasoning, Workspace File Tree, and Live Artifact Preview cards"
+               width="1440"
+               height="900"
+               loading="eager" />
+        </div>
+        <div class="preview-caption-row">
+          <div>
+            <p class="note-eyebrow">WHAT I USE IT FOR</p>
+            <p class="note-body">
+              I use Loom daily on a local AMD Radeon RX 6800 (ROCm) for branching coding investigations, live HTML/SVG prototyping, and running Sculta 3D CAD scripts via MCP without losing thread history.
+            </p>
+          </div>
+          <div>
+            <p class="note-eyebrow">STATUS &amp; SYSTEM REQUIREMENTS</p>
+            <p class="note-body">
+              Early Access (v1.0.1). Runs on Linux, macOS, and Windows in Chromium-based browsers alongside a local <code>llama-server</code> instance.
+            </p>
+          </div>
+        </div>
       </section>
 
       <!-- =================================================================== -->
@@ -795,7 +936,7 @@
           <div class="pillar-content">
             <h2 data-cipher="01 — BRANCHABLE DAG CANVAS"
                 data-cipher-duration="680"
-                tabindex="0"
+                aria-label="01 — BRANCHABLE DAG CANVAS"
                 class="pillar-heading">
               <span class="pillar-num">01 &mdash;</span> BRANCHABLE DAG CANVAS
             </h2>
@@ -822,7 +963,7 @@
           <div class="pillar-content">
             <h2 data-cipher="02 — LIVE SANDBOXED ARTEFACTS"
                 data-cipher-duration="680"
-                tabindex="0"
+                aria-label="02 — LIVE SANDBOXED ARTEFACTS"
                 class="pillar-heading">
               <span class="pillar-num">02 &mdash;</span> LIVE SANDBOXED ARTEFACTS
             </h2>
@@ -847,7 +988,7 @@
           <div class="pillar-content">
             <h2 data-cipher="03 — WORKSPACE, SKILLS &amp; MCP"
                 data-cipher-duration="680"
-                tabindex="0"
+                aria-label="03 — WORKSPACE, SKILLS & MCP"
                 class="pillar-heading">
               <span class="pillar-num">03 &mdash;</span> WORKSPACE, SKILLS &amp; MCP
             </h2>
@@ -873,7 +1014,7 @@
           <div class="pillar-content">
             <h2 data-cipher="04 — LOCAL MODELS &amp; STUDIO"
                 data-cipher-duration="680"
-                tabindex="0"
+                aria-label="04 — LOCAL MODELS & STUDIO"
                 class="pillar-heading">
               <span class="pillar-num">04 &mdash;</span> LOCAL MODELS &amp; STUDIO
             </h2>
@@ -906,7 +1047,16 @@
       </a>
 
       <div class="footer-right">
-        <span>MIT Licence &middot; Built by SISSTEM88</span>
+        <span>MIT Licence &middot; Built by someone who uses it every day</span>
+        <span aria-hidden="true" class="setup-sep">&middot;</span>
+        <a href="mailto:sisstem88@gmail.com" class="footer-github-link">sisstem88@gmail.com</a>
+        <span aria-hidden="true" class="setup-sep">&middot;</span>
+        <a href="https://github.com/Sisstem88/Loom/issues"
+           target="_blank"
+           rel="noopener noreferrer"
+           class="footer-github-link">
+          Issues
+        </a>
         <span aria-hidden="true" class="setup-sep">&middot;</span>
         <a href="https://github.com/Sisstem88/Loom"
            target="_blank"
@@ -979,12 +1129,10 @@
         function syncIsoMotionAccessibility() {
           if (prefersReducedMotion.matches) {
             isoTrigger.classList.remove('is-exploded');
-            isoTrigger.removeAttribute('role');
-            isoTrigger.removeAttribute('tabindex');
+            isoTrigger.disabled = true;
             isoTrigger.removeAttribute('aria-pressed');
           } else {
-            isoTrigger.setAttribute('role', 'button');
-            isoTrigger.setAttribute('tabindex', '0');
+            isoTrigger.disabled = false;
             if (!isoTrigger.hasAttribute('aria-pressed')) {
               isoTrigger.setAttribute('aria-pressed', 'false');
             }
@@ -1010,10 +1158,7 @@
         });
 
         isoTrigger.addEventListener('keydown', function (e) {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            toggleExploded();
-          } else if (e.key === 'Escape') {
+          if (e.key === 'Escape') {
             toggleExploded(false);
           }
         });
@@ -1093,15 +1238,6 @@
 
         el._cipherFrameId = requestAnimationFrame(step);
       }
-
-      cipherHeadings.forEach(function (heading) {
-        heading.addEventListener('mouseenter', function () {
-          decodeHeading(heading);
-        });
-        heading.addEventListener('focus', function () {
-          decodeHeading(heading);
-        });
-      });
 
       if ('IntersectionObserver' in window) {
         const cipherObserver = new IntersectionObserver(

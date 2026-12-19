@@ -104,8 +104,28 @@ describe('Release readiness: packaging & documentation', () => {
     assert.match(readme, /0\.0\.0\.0/);
     assert.match(readme, /untrusted networks/i);
     assert.match(changelog, /\[1\.0\.0\]/);
+    assert.match(changelog, /\[1\.0\.1\]/);
     assert.match(contributing, /npm test/);
     assert.match(security, /127\.0\.0\.1/);
+  });
+
+  it('site/index.html uses self-hosted fonts, social cards, JSON-LD, accessible headings, and native button', async () => {
+    const siteHtml = await fs.readFile(path.join(ROOT_DIR, 'site', 'index.html'), 'utf8');
+    assert.doesNotMatch(siteHtml, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
+    assert.match(siteHtml, /fonts\/inter-400\.woff2/);
+    assert.match(siteHtml, /<meta name="twitter:card" content="summary_large_image" \/>/);
+    assert.match(siteHtml, /"@type":\s*"SoftwareApplication"/);
+    assert.match(siteHtml, /<button type="button"\s+id="loom-iso-trigger"/);
+    assert.doesNotMatch(siteHtml, /<div id="loom-iso-trigger"/);
+    assert.doesNotMatch(siteHtml, /addEventListener\('mouseenter'/);
+    assert.match(siteHtml, /assets\/loom-preview\.png/);
+    assert.ok((await fs.stat(path.join(ROOT_DIR, 'site', 'og-image.png'))).size > 10000);
+
+    const cipherTags = siteHtml.match(/<h[12][^>]*data-cipher=[^>]*>/g) || [];
+    assert.ok(cipherTags.length >= 5);
+    for (const tag of cipherTags) {
+      assert.match(tag, /aria-label="/);
+    }
   });
 });
 

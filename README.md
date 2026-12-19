@@ -4,7 +4,7 @@
 
 # Loom
 
-**A fast, private spatial AI studio that runs locally on your machine — offline and zero build.**
+**A fast, private spatial AI studio that runs locally from source on Node.js and `llama.cpp` — offline, with no frontend bundler step.**
 
 [Website](https://sisstem88.github.io/Loom/) &middot; [Releases](https://github.com/Sisstem88/Loom/releases) &middot; [Changelog](CHANGELOG.md) &middot; [Architecture](docs/ARCHITECTURE.md) &middot; [Contributing](CONTRIBUTING.md) &middot; [Security](SECURITY.md)
 
@@ -48,9 +48,10 @@ Loom lays out every conversation as an interactive spatial graph (DAG) running d
 
 ## Quick Start
 
-### Requirements
-* **Node.js** 20+ (native `fetch`, `node:test`, and ES modules)
+### Requirements (Developer Setup)
+* **Git** and **Node.js** 20+ (native `fetch`, `node:test`, and ES modules)
 * **`llama-server`** from [`llama.cpp`](https://github.com/ggml-org/llama.cpp) serving an OpenAI-compatible API (defaults to `http://127.0.0.1:8083`)
+* **Hardware / Disk**: ~100 MB disk for Loom plus 6–16+ GB RAM/VRAM for local GGUF models
 * **Optional**: `pdftotext` (Poppler utils) for `.pdf` attachments, `python3` for `.docx` extraction
 
 ### Setup & Run
