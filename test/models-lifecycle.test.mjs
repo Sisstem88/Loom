@@ -104,6 +104,7 @@ describe('lib/models.mjs helper filtering and split-shard matching', () => {
         assert.equal(demo.totalSizeBytes, 5 + 5 + 6);
 
         const del1 = await deleteModelCompletely('demo-00001-of-00002.gguf');
+        assert.equal(del1.systemdSkipped, true);
         assert.deepEqual(del1.deletedFiles.sort(), [
           'demo-00001-of-00002.gguf',
           'demo-00002-of-00002.gguf',
@@ -116,6 +117,7 @@ describe('lib/models.mjs helper filtering and split-shard matching', () => {
         assert.equal(s1.defaultModel, 'keep-64k');
 
         const del2 = await deleteModelCompletely('keep.gguf');
+        assert.equal(del2.systemdSkipped, true);
         assert.deepEqual(del2.deletedFiles.sort(), ['keep.gguf', 'mmproj-keep.gguf'].sort());
         assert.equal(del2.nextDefaultPreset, null);
 
@@ -136,7 +138,8 @@ describe('lib/models.mjs helper filtering and split-shard matching', () => {
           ...process.env,
           HOME: homeDir,
           LOOM_LLAMA_DIR: llamaDir,
-          PATH: '/usr/bin:/bin', // ensures systemctl is absent so host user units are untouched
+          DBUS_SESSION_BUS_ADDRESS: '',
+          XDG_RUNTIME_DIR: path.join(tmpRoot, 'no-systemd'),
         },
         stdio: 'pipe',
       });
