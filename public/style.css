@@ -59,11 +59,24 @@ html, body {
   inset: 0;
   overflow: hidden;
   cursor: grab;
-  outline: none;
   background-color: var(--bg-canvas);
   background-image: radial-gradient(circle, var(--canvas-dot) 1px, transparent 1px);
   background-size: 24px 24px;
   background-position: 0px 0px;
+}
+
+.canvas-viewport:focus {
+  outline: none;
+}
+
+.canvas-viewport:focus-visible {
+  outline: 2px solid var(--accent, var(--ink));
+  outline-offset: -3px;
+}
+
+:is(button, a, select, input, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent, var(--ink));
+  outline-offset: 2px;
 }
 
 .canvas-viewport.panning {
@@ -287,10 +300,9 @@ html, body {
   text-overflow: ellipsis;
 }
 
-.hud-select:hover, .hud-select:focus {
+.hud-select:hover, .hud-select:focus-visible {
   background: var(--bg-elev);
   border-color: var(--border);
-  outline: none;
 }
 
 .hud-select option {
@@ -723,7 +735,6 @@ html, body {
   max-height: 160px;
   background: transparent;
   border: none;
-  outline: none;
   resize: none;
   overflow-y: hidden;
   color: var(--ink);
@@ -731,6 +742,17 @@ html, body {
   font-size: 13.5px;
   line-height: 1.45;
   padding: 6px 4px;
+}
+
+#prompt-input:focus,
+#prompt-input:focus-visible {
+  outline: none;
+}
+
+.composer-dock:has(#prompt-input:focus-visible) {
+  border-color: var(--accent, var(--ink-secondary));
+  outline: 2px solid var(--accent, var(--ink));
+  outline-offset: 2px;
 }
 
 #prompt-input::placeholder {
@@ -1015,7 +1037,9 @@ html, body {
   cursor: pointer;
 }
 
-.slash-item:hover { background: var(--bg-hover); }
+.slash-item:hover,
+.slash-item.active,
+.slash-item[aria-selected="true"] { background: var(--bg-hover); }
 .slash-item strong { font-family: var(--mono); font-size: 12px; }
 .slash-item-desc { flex: 1; font-size: 12px; color: var(--ink-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -1695,10 +1719,22 @@ html, body {
 
 .drawer-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   padding: 8px 16px;
   border-bottom: 1px solid var(--border-dim);
   background: var(--bg-elev);
+}
+
+@media (max-width: 480px) {
+  .drawer-tabs {
+    gap: 6px;
+    padding: 8px 12px;
+  }
+  .drawer-tab {
+    padding: 5px 8px;
+    font-size: 12px;
+  }
 }
 
 .drawer-tab {
@@ -1882,7 +1918,6 @@ input[type="text"], input[type="number"], input[type="search"], textarea, select
 }
 
 input:focus, textarea:focus, select:focus {
-  outline: none;
   border-color: var(--ink-secondary);
 }
 

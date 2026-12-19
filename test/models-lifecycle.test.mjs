@@ -147,4 +147,72 @@ describe('lib/models.mjs helper filtering and split-shard matching', () => {
       await fs.rm(tmpRoot, { recursive: true, force: true });
     }
   });
+
+  it('rejects path traversal, control characters, and INI injection in applyOptimisedPreset and HF repo validation', async () => {
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'loom-models-sec-'));
+    const homeDir = path.join(tmpRoot, 'home');
+    const llamaDir = path.join(tmpRoot, 'llama');
+    await fs.mkdir(path.join(llamaDir, 'models'), { recursive: true });
+    await fs.mkdir(path.join(homeDir, '.local', 'share', 'loom'), { recursive: true });
+
+    try {
+      const script = `
+        import assert from 'node:assert/strict';
+        import {
+          applyOptimisedPreset,
+          inspectHfRepo,
+          isValidRepoId,
+          sanitiseFilename,
+          searchHfModels,
+          startModelDownload,
+        } from './lib/models.mjs';
+
+        for (const badFile of [
+          'model.gguf\\n[evil]\\nx = 1',
+          'model\\r.gguf',
+          'model\\x00.gguf',
+          '../../etc/passwd.gguf',
+          'sub/../model.gguf',
+          'not-a-gguf.bin',
+        ]) {
+          assert.throws(() => sanitiseFilename(badFile), /Invalid GGUF filename/);
+          await assert.rejects(
+            () => applyOptimisedPreset({ filename: badFile, sizeBytes: 1024, setAsDefault: false, restartServer: false }),
+            /Invalid GGUF filename/
+          );
+          await assert.rejects(
+            () => applyOptimisedPreset({ filename: 'valid.gguf', mmprojFilename: badFile, sizeBytes: 1024, setAsDefault: false, restartServer: false }),
+            /Invalid GGUF filename/
+          );
+        }
+
+        for (const badRepo of ['owner/../evil', '../repo', 'owner/repo\\n[x]', 'owner/repo\\x07']) {
+          assert.equal(isValidRepoId(badRepo), false);
+          await assert.rejects(() => inspectHfRepo(badRepo), /Invalid Hugging Face repository ID/);
+          await assert.rejects(() => startModelDownload({ repoId: badRepo, rfilename: 'a.gguf' }), /Invalid Hugging Face repository ID/);
+          await assert.rejects(
+            () => applyOptimisedPreset({ repoId: badRepo, filename: 'valid.gguf', sizeBytes: 1024, setAsDefault: false, restartServer: false }),
+            /Invalid Hugging Face repository ID/
+          );
+        }
+
+        await assert.rejects(() => searchHfModels('qwen\\n[evil]'), /Invalid Hugging Face query/);
+        await assert.rejects(() => searchHfModels('owner/../evil'), /Invalid Hugging Face query/);
+      `;
+
+      execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+        cwd: REPO_ROOT,
+        env: {
+          ...process.env,
+          HOME: homeDir,
+          LOOM_LLAMA_DIR: llamaDir,
+          DBUS_SESSION_BUS_ADDRESS: '',
+          XDG_RUNTIME_DIR: path.join(tmpRoot, 'no-systemd'),
+        },
+        stdio: 'pipe',
+      });
+    } finally {
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    }
+  });
 });

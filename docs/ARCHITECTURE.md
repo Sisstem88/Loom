@@ -36,13 +36,13 @@ flowchart LR
 
 ### 2. Sandboxed Artifacts & Theme Studio (`public/js/artifacts.js`, `public/js/theme-studio.js`)
 - **Inline Extraction & Rendering**: Extracts `<artifact title="..." type="...">` blocks (`html`, `svg`, `mermaid`, `markdown`, `code`) during streaming and renders them inside sandboxed views with `Preview | Code` toggles and fullscreen pop-out.
-- **Offline Bundled Libraries**: `server.mjs` serves `marked`, `highlight.js`, and `mermaid` from local `node_modules` under `/vendor/*`; `artifacts.js` rewrites external Mermaid CDN `<script>` tags in generated HTML artifacts to `/vendor/mermaid.min.js` and runs Mermaid with `securityLevel: 'strict'`.
-- **Markdown Sanitisation**: `marked` escapes raw HTML tokens in chat messages so model output cannot inject styles or markup into Loom's own UI.
-- **Theme Studio (`theme-studio.js`)**: Applies curated presets and per-window colour overrides via CSS variables, and supports importing/exporting Omarchy TOML (`colors.toml`) and Apogee/Parallax JSON theme definitions.
+- **Offline Bundled Libraries**: `server.mjs` serves `marked`, `@highlightjs/cdn-assets`, and `mermaid` from local `node_modules` under `/vendor/*`; `artifacts.js` rewrites external Mermaid CDN `<script>` tags in generated HTML artifacts to `/vendor/mermaid.min.js` and runs Mermaid with `securityLevel: 'strict'`.
+- **Markdown Sanitisation & CSP Isolation**: `marked` escapes raw HTML tokens, strictly validates link/image URL schemes (blocking `javascript:`, `vbscript:`, `data:text/html`, and entity-obfuscated schemes) and escapes attributes, followed by `sanitiseRenderedHtml`. Interactive artifacts render inside `public/artifact-frame.html` under `sandbox="allow-scripts allow-modals"` while the main UI enforces strict `Content-Security-Policy` (`script-src 'self'`).
+- **Theme Studio (`theme-studio.js`)**: Applies curated presets and per-window colour overrides via CSS variables, and supports importing/exporting Loom JSON, Omarchy TOML (`colors.toml`), and Apogee/Parallax JSON theme definitions.
 
 ### 3. Backend Agent Loop, Tools & Memory (`server.mjs`, `lib/`)
 - **Streaming Tool Loop (`lib/chat-agent.mjs`)**: Streams completions from `llama-server`, dispatches multi-round workspace and MCP tool calls, tracks touched files for `[ WORKSPACE FILE TREE ]` sidecars, and compacts long threads.
-- **Scoped Workspace Guardrails (`lib/workspace.mjs`)**: Resolves paths with `fs.realpath` containment checks (including nearest-existing-parent probing for dangling symlinks) so file listing, reading, editing, and writing stay inside `workspaceRoot`.
+- **Scoped Workspace Guardrails (`lib/workspace.mjs`)**: Resolves paths with `fs.realpath` containment checks (including nearest-existing-parent probing for dangling symlinks) and checks file size limits before reading so file listing, reading, editing, and writing stay safely inside `workspaceRoot`.
 - **Document & Image Attachments (`lib/attachments.mjs`)**: Extracts text from `.pdf` (`pdftotext`), `.docx` (`python3`), Markdown, CSV, JSON, and source files, or encodes images for multimodal `mmproj` models.
 - **MCP, Skills & Folder Memory (`lib/mcp-manager.mjs`, `lib/skills.mjs`, `lib/folder-memory.mjs`)**: Manages stdio/HTTP/SSE MCP servers, `/` slash-command `SKILL.md` workflows, and persistent cross-canvas project folder memory.
 - **Local GGUF & Hardware Telemetry (`lib/models.mjs`)**: Inspects AMD/Intel DRM VRAM, `nvidia-smi`, or Apple Silicon unified memory, searches Hugging Face GGUF repositories, downloads multi-shard weights, and generates `model-configs.ini` presets.
@@ -53,15 +53,20 @@ flowchart LR
 
 ```text
 Loom/
+├── .github/workflows/
+│   ├── ci.yml                     # GitHub Actions CI (npm ci & npm test)
+│   └── pages.yml                  # GitHub Pages deployment for site/
 ├── LICENSE                        # MIT Licence
 ├── README.md                      # Project overview & quick start
 ├── CHANGELOG.md                   # Release history
 ├── CONTRIBUTING.md                # Contributor setup & conventions
 ├── SECURITY.md                    # Security model & vulnerability reporting
 ├── package.json                   # Dependencies and npm scripts (start, test)
+├── package-lock.json              # Locked npm dependency graph
 ├── server.mjs                     # Node.js HTTP/SSE API and static server (port 8084)
 ├── assets/
-│   └── loom_logo.png              # Project logo
+│   ├── loom_logo.png              # Project logo
+│   └── loom_preview.png           # Application preview screenshot
 ├── docs/
 │   └── ARCHITECTURE.md            # This architecture reference
 ├── lib/
@@ -72,15 +77,18 @@ Loom/
 │   ├── folder-memory.mjs          # Project folder memory & sibling-canvas search
 │   ├── mcp-manager.mjs            # MCP client lifecycle (stdio / HTTP / SSE)
 │   ├── models.mjs                 # Hardware telemetry, HF search/download & presets
+│   ├── server-security.mjs        # Host/Origin/token guards & CSP security headers
 │   ├── skills.mjs                 # SKILL.md parser & CRUD
 │   └── workspace.mjs              # Scoped workspace file & shell tools
 ├── public/
+│   ├── artifact-frame.html        # Sandboxed iframe host for interactive artifacts
 │   ├── favicon.svg                # Browser favicon
 │   ├── index.html                 # Application shell & slide-over drawers
 │   ├── style.css                  # Spatial canvas, HUD, node & theme styling
 │   └── js/
 │       ├── api.js                 # API client & shared state
-│       ├── artifacts.js           # Artifact parser, sanitiser & sandboxed srcdoc builder
+│       ├── artifact-frame.js      # Sandboxed artifact message receiver
+│       ├── artifacts.js           # Artifact parser, Markdown/HTML sanitiser & srcdoc builder
 │       ├── canvas.js              # Pan/zoom canvas engine & minimap
 │       ├── drawers.js             # Slide-over drawers (Canvases, Workspace, Models, Settings)
 │       ├── graph.js               # Client DAG operations, sidecar upserts & pruning
@@ -90,9 +98,20 @@ Loom/
 │       ├── nodes.js               # Spatial node renderers & fullscreen artifact modal
 │       ├── theme-studio.js        # Theme presets, window colour overrides & TOML/JSON import/export
 │       └── wires.js               # Synchronised stepped orthogonal SVG wires
+├── site/
+│   ├── index.html                 # Static project landing page
+│   ├── favicon.png                # Landing page icon
+│   ├── og-image.png               # Social preview card image
+│   ├── assets/
+│   │   └── loom-preview.png       # Landing page screenshot
+│   └── fonts/                     # Self-hosted Inter, JetBrains Mono & Space Grotesk fonts
 └── test/
-    ├── artifacts-themes.test.mjs  # Artifact sanitisation, Mermaid srcdoc, themes & DOM ID checks
+    ├── artifacts-themes.test.mjs  # Artifact/Markdown XSS sanitisation, themes & DOM ID checks
+    ├── chat-vision.test.mjs       # Multimodal vision fallback & SVG attachment tests
     ├── dag-layout.test.mjs        # DAG resolution, layout modes, stacking & undo tests
+    ├── mcp-sculta.test.mjs        # Default Sculta MCP seeding & payload truncation tests
+    ├── models-lifecycle.test.mjs  # Model helper filtering, split shards, INI injection & cleanup tests
     ├── release-readiness.test.mjs # Documentation, neutral defaults & blank-slate server checks
-    └── workspace-security.test.mjs # Workspace CRUD & path-traversal security tests
+    ├── server-security.test.mjs   # Host/Origin/token/CSP & malformed URL HTTP security tests
+    └── workspace-security.test.mjs # Workspace CRUD, large-file guard & path-traversal tests
 ```

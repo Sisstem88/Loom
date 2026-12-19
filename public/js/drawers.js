@@ -64,21 +64,29 @@ export async function refreshChatList() {
 async function createFolder() {
   const name = prompt('Project folder name:');
   if (!name || !name.trim()) return;
-  await api('/api/folders', {
-    method: 'POST',
-    body: JSON.stringify({ name: name.trim() }),
-  });
-  await refreshChatList();
+  try {
+    await api('/api/folders', {
+      method: 'POST',
+      body: JSON.stringify({ name: name.trim() }),
+    });
+    await refreshChatList();
+  } catch (err) {
+    alert(`Failed to create folder: ${err.message}`);
+  }
 }
 
 async function renameFolder(folder) {
   const next = prompt('Rename project folder:', folder.name);
   if (!next || !next.trim() || next.trim() === folder.name) return;
-  await api(`/api/folders/${folder.id}`, {
-    method: 'PUT',
-    body: JSON.stringify({ name: next.trim() }),
-  });
-  await refreshChatList();
+  try {
+    await api(`/api/folders/${folder.id}`, {
+      method: 'PUT',
+      body: JSON.stringify({ name: next.trim() }),
+    });
+    await refreshChatList();
+  } catch (err) {
+    alert(`Failed to rename folder: ${err.message}`);
+  }
 }
 
 async function toggleFolderCollapse(folder) {
@@ -96,22 +104,31 @@ async function deleteFolder(folder) {
     ? `Delete project folder "${folder.name}"? Its ${count} canvas(es) will be kept under Recent Canvases.`
     : `Delete empty project folder "${folder.name}"?`;
   if (!confirm(msg)) return;
-  await api(`/api/folders/${folder.id}`, { method: 'DELETE' });
-  if (state.graph?.folderId === folder.id) {
-    state.graph.folderId = null;
+  try {
+    await api(`/api/folders/${folder.id}`, { method: 'DELETE' });
+    if (state.graph?.folderId === folder.id) {
+      state.graph.folderId = null;
+    }
+    await refreshChatList();
+  } catch (err) {
+    alert(`Failed to delete folder: ${err.message}`);
   }
-  await refreshChatList();
 }
 
 async function moveChatToFolder(chatId, folderId) {
-  await api(`/api/chats/${chatId}`, {
-    method: 'PATCH',
-    body: JSON.stringify({ folderId: folderId || null }),
-  });
-  if (state.graph?.id === chatId) {
-    state.graph.folderId = folderId || null;
+  try {
+    await api(`/api/chats/${chatId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ folderId: folderId || null }),
+    });
+    if (state.graph?.id === chatId) {
+      state.graph.folderId = folderId || null;
+    }
+    await refreshChatList();
+  } catch (err) {
+    alert(`Failed to move canvas: ${err.message}`);
+    renderChatList();
   }
-  await refreshChatList();
 }
 
 function attachChatDropTarget(targetEl, folderId) {
@@ -122,11 +139,15 @@ function attachChatDropTarget(targetEl, folderId) {
   targetEl.addEventListener('dragleave', () => {
     targetEl.classList.remove('drop-target-active');
   });
-  targetEl.addEventListener('drop', async (e) => {
+  targetEl.addEventListener('drop', (e) => {
     e.preventDefault();
     targetEl.classList.remove('drop-target-active');
     const chatId = e.dataTransfer?.getData('text/plain');
-    if (chatId) await moveChatToFolder(chatId, folderId);
+    if (chatId) {
+      moveChatToFolder(chatId, folderId).catch((err) => {
+        alert(`Failed to move canvas: ${err.message}`);
+      });
+    }
   });
 }
 
@@ -158,16 +179,20 @@ function buildChatItemElement(chat) {
   row.appendChild(meta);
 
   row.onclick = async () => {
-    const raw = await api(`/api/chats/${chat.id}`);
-    state.graph = ensureDagGraph(raw);
-    state.compactUndo = null;
-    state.layoutUndo = null;
-    if (state.graph.model && [...el('model-select').options].some((o) => o.value === state.graph.model)) {
-      el('model-select').value = state.graph.model;
+    try {
+      const raw = await api(`/api/chats/${chat.id}`);
+      state.graph = ensureDagGraph(raw);
+      state.compactUndo = null;
+      state.layoutUndo = null;
+      if (state.graph.model && [...el('model-select').options].some((o) => o.value === state.graph.model)) {
+        el('model-select').value = state.graph.model;
+      }
+      callbacks.onCanvasLoaded?.();
+      renderChatList();
+      closeAllDrawers();
+    } catch (err) {
+      alert(`Failed to load canvas: ${err.message}`);
     }
-    callbacks.onCanvasLoaded?.();
-    renderChatList();
-    closeAllDrawers();
   };
 
   const actions = document.createElement('div');
@@ -215,15 +240,21 @@ function buildChatItemElement(chat) {
   del.title = 'Delete canvas';
   del.onclick = async (e) => {
     e.stopPropagation();
-    await api(`/api/chats/${chat.id}`, { method: 'DELETE' });
-    if (state.graph?.id === chat.id) {
-      state.graph = createEmptyGraph({
-        folderId: chat.folderId || null,
-        model: el('model-select')?.value || state.settings?.defaultModel || '',
-      });
-      callbacks.onCanvasLoaded?.();
+    const label = chat.title || 'New Canvas';
+    if (!confirm(`Delete canvas "${label}"? This cannot be undone.`)) return;
+    try {
+      await api(`/api/chats/${chat.id}`, { method: 'DELETE' });
+      if (state.graph?.id === chat.id) {
+        state.graph = createEmptyGraph({
+          folderId: chat.folderId || null,
+          model: el('model-select')?.value || state.settings?.defaultModel || '',
+        });
+        callbacks.onCanvasLoaded?.();
+      }
+      await refreshChatList();
+    } catch (err) {
+      alert(`Failed to delete canvas: ${err.message}`);
     }
-    await refreshChatList();
   };
   actions.appendChild(del);
 
@@ -371,12 +402,16 @@ async function saveFolderMemory(overrideText) {
   const folderId = state.activeMemoryFolderId;
   if (!folderId) return;
   const memory = overrideText !== undefined ? overrideText : el('folder-memory-text').value;
-  await api(`/api/folders/${folderId}`, {
-    method: 'PUT',
-    body: JSON.stringify({ memory }),
-  });
-  await refreshChatList();
-  openFolderMemoryModal(folderId);
+  try {
+    await api(`/api/folders/${folderId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ memory }),
+    });
+    await refreshChatList();
+    openFolderMemoryModal(folderId);
+  } catch (err) {
+    alert(`Failed to save project memory: ${err.message}`);
+  }
 }
 
 async function summariseFolderMemory() {
@@ -423,10 +458,15 @@ export async function refreshWorkspaceTree() {
       row.innerHTML = `<span>${prefix} ${escapeHtml(item.path)}</span><span class="mono-dim">${item.type === 'file' ? `${item.size} B` : 'dir'}</span>`;
       if (item.type === 'file') {
         row.onclick = async () => {
-          const fileData = await api(`/api/workspace/file?path=${encodeURIComponent(item.path)}`);
           const preview = el('workspace-file-preview');
-          preview.hidden = false;
-          preview.textContent = fileData.rawContent;
+          try {
+            const fileData = await api(`/api/workspace/file?path=${encodeURIComponent(item.path)}`);
+            preview.hidden = false;
+            preview.textContent = fileData.rawContent;
+          } catch (err) {
+            preview.hidden = false;
+            preview.textContent = `Could not read ${item.path}: ${err.message}`;
+          }
         };
       }
       tree.appendChild(row);
@@ -494,8 +534,12 @@ function renderDownloadsList(downloads) {
     const cancelBtn = card.querySelector('.cancel-dl-btn');
     if (cancelBtn) {
       cancelBtn.onclick = async () => {
-        await api(`/api/models/downloads/${encodeURIComponent(job.id)}`, { method: 'DELETE' });
-        await refreshDownloads();
+        try {
+          await api(`/api/models/downloads/${encodeURIComponent(job.id)}`, { method: 'DELETE' });
+          await refreshDownloads();
+        } catch (err) {
+          alert(`Failed to cancel download: ${err.message}`);
+        }
       };
     }
     list.appendChild(card);
@@ -950,8 +994,12 @@ export async function refreshMcp() {
     }
 
     card.querySelector('.del-btn').onclick = async () => {
-      await api(`/api/mcp/server/${encodeURIComponent(srv.name)}`, { method: 'DELETE' });
-      await refreshMcp();
+      try {
+        await api(`/api/mcp/server/${encodeURIComponent(srv.name)}`, { method: 'DELETE' });
+        await refreshMcp();
+      } catch (err) {
+        alert(`Failed to delete MCP server: ${err.message}`);
+      }
     };
 
     list.appendChild(card);
@@ -1037,9 +1085,13 @@ export function renderSkillsList() {
       el('skill-body').value = skill.body || '';
     };
     card.querySelector('.del-btn').onclick = async () => {
-      await api(`/api/skills/${encodeURIComponent(skill.id)}`, { method: 'DELETE' });
-      state.selectedSkillIds.delete(skill.id);
-      await refreshSkills();
+      try {
+        await api(`/api/skills/${encodeURIComponent(skill.id)}`, { method: 'DELETE' });
+        state.selectedSkillIds.delete(skill.id);
+        await refreshSkills();
+      } catch (err) {
+        alert(`Failed to delete skill: ${err.message}`);
+      }
     };
     list.appendChild(card);
   }
@@ -1244,17 +1296,21 @@ export function bindDrawerEvents() {
   };
   el('skill-editor-form').onsubmit = async (e) => {
     e.preventDefault();
-    await api('/api/skills', {
-      method: 'POST',
-      body: JSON.stringify({
-        id: el('skill-id').value.trim(),
-        name: el('skill-name').value.trim(),
-        description: el('skill-desc').value.trim(),
-        body: el('skill-body').value,
-      }),
-    });
-    el('skill-editor-form').hidden = true;
-    await refreshSkills();
+    try {
+      await api('/api/skills', {
+        method: 'POST',
+        body: JSON.stringify({
+          id: el('skill-id').value.trim(),
+          name: el('skill-name').value.trim(),
+          description: el('skill-desc').value.trim(),
+          body: el('skill-body').value,
+        }),
+      });
+      el('skill-editor-form').hidden = true;
+      await refreshSkills();
+    } catch (err) {
+      alert(`Failed to save skill: ${err.message}`);
+    }
   };
 
   // General Settings
@@ -1268,26 +1324,30 @@ export function bindDrawerEvents() {
   };
   el('settings-form').onsubmit = async (e) => {
     e.preventDefault();
-    const effortVal = el('set-reasoning-effort').value;
-    state.settings = await api('/api/settings', {
-      method: 'PUT',
-      body: JSON.stringify({
-        workspaceRoot: el('set-workspace').value.trim(),
-        llamaServerUrl: el('set-llama-url').value.trim().replace(/\/+$/, ''),
-        systemPrompt: el('set-system-prompt').value,
-        temperature: Number(el('set-temp').value),
-        topP: Number(el('set-top-p').value),
-        topK: Number(el('set-top-k').value),
-        minP: Number(el('set-min-p').value),
-        maxTokens: Number(el('set-max-tokens').value),
-        reasoningEffort: effortVal,
-        enableThinking: effortVal !== 'off',
-        enableShellTool: el('set-shell-tool').checked,
-      }),
-    });
-    populateSettingsForm(state.settings);
-    el('settings-saved-msg').hidden = false;
-    setTimeout(() => (el('settings-saved-msg').hidden = true), 2000);
+    try {
+      const effortVal = el('set-reasoning-effort').value;
+      state.settings = await api('/api/settings', {
+        method: 'PUT',
+        body: JSON.stringify({
+          workspaceRoot: el('set-workspace').value.trim(),
+          llamaServerUrl: el('set-llama-url').value.trim().replace(/\/+$/, ''),
+          systemPrompt: el('set-system-prompt').value,
+          temperature: Number(el('set-temp').value),
+          topP: Number(el('set-top-p').value),
+          topK: Number(el('set-top-k').value),
+          minP: Number(el('set-min-p').value),
+          maxTokens: Number(el('set-max-tokens').value),
+          reasoningEffort: effortVal,
+          enableThinking: effortVal !== 'off',
+          enableShellTool: el('set-shell-tool').checked,
+        }),
+      });
+      populateSettingsForm(state.settings);
+      el('settings-saved-msg').hidden = false;
+      setTimeout(() => (el('settings-saved-msg').hidden = true), 2000);
+    } catch (err) {
+      alert(`Failed to save settings: ${err.message}`);
+    }
   };
 
   const readCanvasSettingsPatch = () => ({
@@ -1302,20 +1362,24 @@ export function bindDrawerEvents() {
   });
 
   const saveCanvasSettings = async (applyAfter = false) => {
-    state.settings = await api('/api/settings', {
-      method: 'PUT',
-      body: JSON.stringify(readCanvasSettingsPatch()),
-    });
-    populateSettingsForm(state.settings);
-    if (applyAfter) {
-      await callbacks.onOrganiseRequested?.();
-    } else {
-      callbacks.onWiresRefresh?.();
-    }
-    const msg = el('canvas-settings-saved-msg');
-    if (msg) {
-      msg.hidden = false;
-      setTimeout(() => (msg.hidden = true), 2000);
+    try {
+      state.settings = await api('/api/settings', {
+        method: 'PUT',
+        body: JSON.stringify(readCanvasSettingsPatch()),
+      });
+      populateSettingsForm(state.settings);
+      if (applyAfter) {
+        await callbacks.onOrganiseRequested?.();
+      } else {
+        callbacks.onWiresRefresh?.();
+      }
+      const msg = el('canvas-settings-saved-msg');
+      if (msg) {
+        msg.hidden = false;
+        setTimeout(() => (msg.hidden = true), 2000);
+      }
+    } catch (err) {
+      alert(`Failed to save canvas settings: ${err.message}`);
     }
   };
 

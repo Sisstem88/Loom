@@ -237,9 +237,36 @@ describe('server.mjs HTTP security integration', () => {
     assert.equal(htmlRes.status, 200);
     assert.equal(htmlRes.headers['cache-control'], 'no-store');
     assert.equal(htmlRes.headers['x-frame-options'], 'DENY');
+    assert.match(htmlRes.headers['content-security-policy'] || '', /default-src 'self'/);
+    assert.match(htmlRes.headers['content-security-policy'] || '', /script-src 'self'/);
+    assert.match(htmlRes.headers['content-security-policy'] || '', /frame-ancestors 'none'/);
     const tokenMatch = htmlRes.body.match(/<meta name="loom-session-token" content="([a-f0-9]+)"/i);
     assert.ok(tokenMatch && tokenMatch[1]);
     const token = tokenMatch[1];
+
+    // Sandboxed artifact host page allows SAMEORIGIN framing and inline artifact scripts
+    const frameRes = await rawHttpRequest({
+      port: PORT,
+      path: '/artifact-frame.html',
+      headers: { Host: `127.0.0.1:${PORT}` },
+    });
+    assert.equal(frameRes.status, 200);
+    assert.equal(frameRes.headers['x-frame-options'], 'SAMEORIGIN');
+    assert.match(frameRes.headers['content-security-policy'] || '', /frame-ancestors 'self'/);
+
+    // Malformed URL returns 400 without crashing the server
+    const malformedRes = await rawHttpRequest({
+      port: PORT,
+      path: 'http://[invalid-url',
+      headers: { Host: `127.0.0.1:${PORT}` },
+    });
+    assert.equal(malformedRes.status, 400);
+    const healthAfter = await rawHttpRequest({
+      port: PORT,
+      path: '/api/health',
+      headers: { Host: `127.0.0.1:${PORT}` },
+    });
+    assert.equal(healthAfter.status, 200);
 
     // 1. DNS rebinding Host rejected
     const badHost = await rawHttpRequest({

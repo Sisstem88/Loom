@@ -161,4 +161,19 @@ describe('lib/workspace.mjs CRUD and path security', () => {
     await assert.rejects(() => fs.stat(danglingTarget), { code: 'ENOENT' });
     await assert.rejects(() => fs.stat(danglingDirTarget), { code: 'ENOENT' });
   });
+
+  it('rejects oversized (> 5 MiB) and non-regular files in readWorkspaceFile before reading', async () => {
+    await fs.mkdir(path.join(workspaceDir, 'subdir'), { recursive: true });
+    await assert.rejects(() => readWorkspaceFile(workspaceDir, 'subdir'), /not a regular file/i);
+
+    const hugePath = path.join(workspaceDir, 'huge.bin');
+    const fh = await fs.open(hugePath, 'w');
+    try {
+      await fh.truncate(5 * 1024 * 1024 + 1);
+    } finally {
+      await fh.close();
+    }
+
+    await assert.rejects(() => readWorkspaceFile(workspaceDir, 'huge.bin'), /exceeds the 5 MiB read limit/i);
+  });
 });

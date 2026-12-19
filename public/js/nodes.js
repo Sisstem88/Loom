@@ -1,10 +1,11 @@
 import { api, el, escapeHtml, formatTime, state } from './api.js';
 import {
-  createArtifactBlobUrl,
+  buildArtifactSrcdoc,
   highlightInside,
   renderMarkdown,
   renderMarkdownWithArtifacts,
   sanitiseArtifactContent,
+  sanitiseRenderedHtml,
 } from './artifacts.js';
 import { attachNodeDrag, focusNodeInView, renderMinimap, schedulePersistViewport, syncWires } from './canvas.js';
 import { getActivePathHighlight, getChildrenIds, getSubtreeIds, pruneSubtree } from './graph.js';
@@ -147,7 +148,10 @@ function renderPromptBody(node, bodyEl) {
   }
 
   const skills = Array.isArray(data.skills) ? data.skills : [];
-  const inlineMatches = [...String(data.content || '').matchAll(/(?:^|\s)\/([a-zA-Z0-9_-]+)/g)].map((m) => m[1]);
+  const knownSkillIds = new Set((state.skills || []).map((s) => s.id));
+  const inlineMatches = [...String(data.content || '').matchAll(/(?:^|\s)\/([a-zA-Z0-9_-]+)(?!\/)/g)]
+    .map((m) => m[1])
+    .filter((slug) => knownSkillIds.has(slug));
   const allTags = Array.from(new Set([...skills, ...inlineMatches]));
   if (allTags.length > 0) {
     const tagsRow = document.createElement('div');
@@ -219,7 +223,7 @@ function renderReasoningBody(node, bodyEl) {
     const md = document.createElement('div');
     md.className = 'markdown-body';
     const { html, artifacts } = renderMarkdownWithArtifacts(data.content);
-    md.innerHTML = html;
+    md.innerHTML = sanitiseRenderedHtml(html);
     highlightInside(md);
 
     artifacts.forEach((art, i) => {
@@ -251,8 +255,19 @@ function renderReasoningBody(node, bodyEl) {
       while ((textNode = walker.nextNode())) {
         if (textNode.nodeValue && textNode.nodeValue.includes(token)) {
           const p = textNode.parentElement;
-          if (p && p.tagName === 'P' && p.textContent.trim() === token) p.replaceWith(chip);
-          else textNode.parentNode.replaceChild(chip, textNode);
+          if (p && p.tagName === 'P' && p.textContent.trim() === token) {
+            p.replaceWith(chip);
+          } else {
+            const val = textNode.nodeValue;
+            const idx = val.indexOf(token);
+            const before = val.slice(0, idx);
+            const after = val.slice(idx + token.length);
+            const frag = document.createDocumentFragment();
+            if (before) frag.appendChild(document.createTextNode(before));
+            frag.appendChild(chip);
+            if (after) frag.appendChild(document.createTextNode(after));
+            textNode.parentNode.replaceChild(frag, textNode);
+          }
           break;
         }
       }
@@ -351,33 +366,26 @@ function renderWorkspaceTreeBody(node, bodyEl, footerEl) {
   }
 }
 
-let fsActiveBlobUrl = null;
-
-function revokeNodeBlob(elOrContainer) {
-  const url = elOrContainer?.dataset?.blobUrl;
-  if (url) {
-    URL.revokeObjectURL(url);
-    delete elOrContainer.dataset.blobUrl;
-  }
-}
-
-function createMountedIframe(art, className) {
+function createMountedIframe(art, className, id = '') {
   const iframe = document.createElement('iframe');
+  if (id) iframe.id = id;
   iframe.className = className;
   iframe.setAttribute('sandbox', 'allow-scripts allow-modals');
-  const blobUrl = createArtifactBlobUrl(art);
-  iframe.dataset.blobUrl = blobUrl;
-  iframe.src = blobUrl;
+  const html = buildArtifactSrcdoc(art);
+  iframe.addEventListener(
+    'load',
+    () => {
+      iframe.contentWindow?.postMessage({ type: 'loom:render-artifact', html }, '*');
+    },
+    { once: true }
+  );
+  iframe.src = '/artifact-frame.html';
   return iframe;
 }
 
 export function closeFullscreenArtifact() {
   const modal = el('artifact-fullscreen-modal');
   const stage = el('fs-artifact-stage');
-  if (fsActiveBlobUrl) {
-    URL.revokeObjectURL(fsActiveBlobUrl);
-    fsActiveBlobUrl = null;
-  }
   if (stage) stage.innerHTML = '';
   if (modal) modal.hidden = true;
 }
@@ -400,10 +408,6 @@ export function openFullscreenArtifact(art) {
   let mode = cleanArt.type === 'code' ? 'code' : 'preview';
 
   const cleanupFs = () => {
-    if (fsActiveBlobUrl) {
-      URL.revokeObjectURL(fsActiveBlobUrl);
-      fsActiveBlobUrl = null;
-    }
     stage.innerHTML = '';
   };
 
@@ -423,22 +427,15 @@ export function openFullscreenArtifact(art) {
     } else if (cleanArt.type === 'markdown' || cleanArt.type === 'md') {
       const md = document.createElement('div');
       md.className = 'fs-artifact-markdown markdown-body';
-      md.innerHTML = renderMarkdown(cleanArt.content || '');
+      md.innerHTML = sanitiseRenderedHtml(renderMarkdown(cleanArt.content || ''));
       highlightInside(md);
       stage.appendChild(md);
     } else {
-      // Mount a brand-new iframe with a fresh Blob URL after modal is visible
+      // Mount a brand-new sandboxed iframe after modal is visible
       // so GPU-composited Chromium always commits and paints the frame reliably.
       requestAnimationFrame(() => {
         if (modal.hidden) return;
-        const iframe = document.createElement('iframe');
-        iframe.id = 'fs-artifact-iframe';
-        iframe.className = 'fs-artifact-iframe';
-        iframe.setAttribute('sandbox', 'allow-scripts allow-modals');
-        const url = createArtifactBlobUrl(cleanArt);
-        fsActiveBlobUrl = url;
-        iframe.src = url;
-        stage.appendChild(iframe);
+        stage.appendChild(createMountedIframe(cleanArt, 'fs-artifact-iframe', 'fs-artifact-iframe'));
       });
     }
   };
@@ -467,8 +464,6 @@ export function openFullscreenArtifact(art) {
 }
 
 function renderArtifactBody(node, bodyEl) {
-  const existingFrame = bodyEl.querySelector('.artifact-node-iframe');
-  revokeNodeBlob(existingFrame);
   bodyEl.innerHTML = '';
   bodyEl.className = 'node-body artifact-node-body';
   const data = node.data || {};
@@ -488,7 +483,7 @@ function renderArtifactBody(node, bodyEl) {
   } else if (artType === 'markdown' || artType === 'md') {
     const md = document.createElement('div');
     md.className = 'artifact-node-md markdown-body';
-    md.innerHTML = renderMarkdown(cleanContent);
+    md.innerHTML = sanitiseRenderedHtml(renderMarkdown(cleanContent));
     highlightInside(md);
     bodyEl.appendChild(md);
   } else if (data.incomplete && (artType === 'html' || artType === 'htm') && !/<\/html>/i.test(cleanContent)) {
@@ -727,7 +722,6 @@ function buildNodeElement(node, stackGroup = null) {
       if (node.collapsed) return;
       const existingFrame = body.querySelector('.artifact-node-iframe');
       if (existingFrame) {
-        revokeNodeBlob(existingFrame);
         existingFrame.replaceWith(createMountedIframe(node.data || {}, 'artifact-node-iframe'));
       } else {
         renderArtifactBody(node, body);
@@ -804,7 +798,6 @@ export function renderCanvasNodes() {
   layer.dataset.layoutMode = state.graph.layoutMode || 'tidy_tree';
   const stackGroups = getStackGroups(state.graph);
 
-  layer.querySelectorAll('.artifact-node-iframe').forEach(revokeNodeBlob);
   layer.innerHTML = '';
   for (const node of nodes) {
     const group = node.stackId ? stackGroups.get(node.stackId) : null;
@@ -846,8 +839,6 @@ export function updateSingleNode(nodeId) {
   const stackGroup = node.stackId ? getStackGroups(state.graph).get(node.stackId) || null : null;
   const collapseChanged = existing.classList.contains('collapsed') !== Boolean(node.collapsed);
   if (node.collapsed || collapseChanged) {
-    const oldFrame = existing.querySelector('.artifact-node-iframe');
-    revokeNodeBlob(oldFrame);
     existing.replaceWith(buildNodeElement(node, stackGroup));
     applySelectionStyling();
     return;

@@ -1109,13 +1109,19 @@
         copyCmdBtn.addEventListener('click', async function () {
           const text = commandTextEl.textContent || '';
           try {
+            if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+              throw new Error('Clipboard API unavailable');
+            }
             await navigator.clipboard.writeText(text);
             copyCmdBtn.textContent = 'Copied';
             setTimeout(function () {
               copyCmdBtn.textContent = 'Copy';
             }, 1600);
           } catch (_) {
-            copyCmdBtn.textContent = 'Copy';
+            copyCmdBtn.textContent = 'Copy failed';
+            setTimeout(function () {
+              copyCmdBtn.textContent = 'Copy';
+            }, 2000);
           }
         });
       }

@@ -376,18 +376,39 @@ export async function refreshLlamaStatus() {
       }
     } else {
       const fallback = state.settings?.defaultModel || 'local-model';
-      if (select.options.length === 0) {
-        const opt = document.createElement('option');
-        opt.value = fallback;
-        opt.textContent = fallback;
-        select.appendChild(opt);
-      }
+      select.innerHTML = '';
+      const opt = document.createElement('option');
+      opt.value = fallback;
+      opt.textContent = fallback;
+      select.appendChild(opt);
+      select.value = fallback;
     }
     renderTopbarStatus();
     updateActiveModelLabels();
   } catch {
     // Ignore transient poll errors
   }
+}
+
+let slashActiveIndex = 0;
+
+function setSlashActiveIndex(nextIndex) {
+  const menu = el('slash-menu');
+  if (!menu) return;
+  const items = Array.from(menu.querySelectorAll('.slash-item'));
+  if (items.length === 0) {
+    slashActiveIndex = 0;
+    return;
+  }
+  slashActiveIndex = ((nextIndex % items.length) + items.length) % items.length;
+  items.forEach((item, idx) => {
+    const isActive = idx === slashActiveIndex;
+    item.classList.toggle('active', isActive);
+    item.setAttribute('aria-selected', String(isActive));
+    if (isActive) {
+      item.scrollIntoView({ block: 'nearest' });
+    }
+  });
 }
 
 function updateSlashMenu() {
@@ -416,20 +437,24 @@ function updateSlashMenu() {
     return;
   }
   menu.innerHTML = '';
-  for (const s of matches) {
+  slashActiveIndex = 0;
+  matches.forEach((s, idx) => {
     const item = document.createElement('button');
     item.type = 'button';
-    item.className = 'slash-item';
+    item.role = 'option';
+    item.className = `slash-item${idx === 0 ? ' active' : ''}`;
+    item.setAttribute('aria-selected', String(idx === 0));
     item.innerHTML = `<strong>/${escapeHtml(s.id)}</strong><span class="slash-item-desc">${escapeHtml(s.description || s.name)}</span><span class="badge">${escapeHtml(s.source || 'custom')}</span>`;
     item.onclick = () => {
-      const before = val.slice(0, input.selectionStart).replace(/\/[a-zA-Z0-9_-]*$/, `/${s.id} `);
-      const after = val.slice(input.selectionStart);
+      const caret = input.selectionStart ?? input.value.length;
+      const before = input.value.slice(0, caret).replace(/\/[a-zA-Z0-9_-]*$/, `/${s.id} `);
+      const after = input.value.slice(caret);
       input.value = before + after;
       menu.hidden = true;
       input.focus();
     };
     menu.appendChild(item);
-  }
+  });
   menu.hidden = false;
 }
 
@@ -457,7 +482,7 @@ export function renderPendingAttachments() {
   state.pendingImages.forEach((src, i) => {
     const box = document.createElement('div');
     box.className = 'image-thumb';
-    box.innerHTML = `<img src="${src}" /><button type="button" title="Remove">×</button>`;
+    box.innerHTML = `<img src="${escapeHtml(src)}" alt="Pending image attachment ${i + 1}" /><button type="button" title="Remove" aria-label="Remove image attachment ${i + 1}">×</button>`;
     box.querySelector('button').onclick = () => {
       state.pendingImages.splice(i, 1);
       renderPendingAttachments();
@@ -732,17 +757,18 @@ export async function sendPrompt(overrideText) {
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
 
-      let sep;
-      while ((sep = buffer.indexOf('\n\n')) !== -1) {
-        const block = buffer.slice(0, sep);
-        buffer = buffer.slice(sep + 2);
-        const lines = block.split('\n');
+      let sepMatch;
+      while ((sepMatch = /\r?\n\r?\n/.exec(buffer)) !== null) {
+        const block = buffer.slice(0, sepMatch.index);
+        buffer = buffer.slice(sepMatch.index + sepMatch[0].length);
+        const lines = block.split(/\r?\n/);
         let evName = 'message';
-        let dataRaw = '';
+        const dataLines = [];
         for (const l of lines) {
           if (l.startsWith('event:')) evName = l.slice(6).trim();
-          if (l.startsWith('data:')) dataRaw += l.slice(5).trim();
+          if (l.startsWith('data:')) dataLines.push(l.slice(5).trimStart());
         }
+        const dataRaw = dataLines.join('\n').trim();
         if (!dataRaw) continue;
         const payload = JSON.parse(dataRaw);
 
@@ -978,12 +1004,39 @@ export function bindHudEvents() {
     updateSlashMenu();
   });
   promptInput.addEventListener('keydown', (e) => {
+    const slashMenu = el('slash-menu');
+    if (slashMenu && !slashMenu.hidden) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSlashActiveIndex(slashActiveIndex + 1);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSlashActiveIndex(slashActiveIndex - 1);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        slashMenu.hidden = true;
+        return;
+      }
+      if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+        const items = slashMenu.querySelectorAll('.slash-item');
+        const active = items[slashActiveIndex] || items[0];
+        if (active) {
+          e.preventDefault();
+          active.click();
+          return;
+        }
+      }
+    }
     if (e.key === 'Escape') {
-      el('slash-menu').hidden = true;
+      slashMenu.hidden = true;
     }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      el('slash-menu').hidden = true;
+      slashMenu.hidden = true;
       sendPrompt();
     }
   });
@@ -1032,6 +1085,10 @@ export function bindHudEvents() {
         `The loaded model "${caps.modelId}" doesn't have thinking / reasoning mode enabled.`
       );
     }
+  });
+
+  el('attach-file-btn')?.addEventListener('click', () => {
+    el('image-input')?.click();
   });
 
   el('image-input').onchange = async (e) => {

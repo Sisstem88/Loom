@@ -31,6 +31,8 @@ import {
 import { ensureDagChat, isDagChat, resolveAncestorMessages } from './lib/dag.mjs';
 import { extractDocumentAttachment } from './lib/attachments.mjs';
 import {
+  ARTIFACT_FRAME_CSP,
+  BASE_SECURITY_HEADERS,
   generateSessionToken,
   injectSessionTokenHtml,
   validateRequestSecurity,
@@ -50,12 +52,6 @@ const MIME_TYPES = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
-};
-
-const BASE_SECURITY_HEADERS = {
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'DENY',
-  'Referrer-Policy': 'no-referrer',
 };
 
 function sendJson(res, status, data) {
@@ -84,14 +80,15 @@ async function readBody(req, maxBytes = 2 * 1024 * 1024) {
   return raw ? JSON.parse(raw) : {};
 }
 
-async function serveFile(res, filePath, { injectToken = false } = {}) {
+async function serveFile(res, filePath, { injectToken = false, extraHeaders = null } = {}) {
   try {
     const ext = path.extname(filePath).toLowerCase();
+    const headers = extraHeaders ? { ...BASE_SECURITY_HEADERS, ...extraHeaders } : BASE_SECURITY_HEADERS;
     if (injectToken && ext === '.html') {
       const rawHtml = await fs.readFile(filePath, 'utf8');
       const html = injectSessionTokenHtml(rawHtml, SESSION_TOKEN);
       res.writeHead(200, {
-        ...BASE_SECURITY_HEADERS,
+        ...headers,
         'Cache-Control': 'no-store',
         'Content-Type': MIME_TYPES[ext],
       });
@@ -100,7 +97,7 @@ async function serveFile(res, filePath, { injectToken = false } = {}) {
     }
     const data = await fs.readFile(filePath);
     res.writeHead(200, {
-      ...BASE_SECURITY_HEADERS,
+      ...headers,
       'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
     });
     res.end(data);
@@ -233,23 +230,27 @@ function sanitiseChatId(id) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const reqUrl = new URL(req.url, `http://${HOST}:${PORT}`);
-  const pathname = reqUrl.pathname;
-
-  const activePort = server.address()?.port || PORT;
-  const sec = validateRequestSecurity({
-    method: req.method,
-    pathname,
-    headers: req.headers,
-    host: HOST,
-    port: activePort,
-    sessionToken: SESSION_TOKEN,
-  });
-  if (!sec.ok) {
-    return sendJson(res, sec.status, { error: sec.error });
-  }
-
   try {
+    let reqUrl;
+    try {
+      reqUrl = new URL(req.url || '/', `http://${HOST}:${PORT}`);
+    } catch {
+      return sendJson(res, 400, { error: 'Bad Request: malformed URL.' });
+    }
+    const pathname = reqUrl.pathname;
+
+    const activePort = server.address()?.port || PORT;
+    const sec = validateRequestSecurity({
+      method: req.method,
+      pathname,
+      headers: req.headers,
+      host: HOST,
+      port: activePort,
+      sessionToken: SESSION_TOKEN,
+    });
+    if (!sec.ok) {
+      return sendJson(res, sec.status, { error: sec.error });
+    }
     // Shared and vendor assets for offline Markdown, syntax highlighting, and diagrams
     if (pathname === '/shared/dag.mjs') {
       return await serveFile(res, path.join(__dirname, 'lib/dag.mjs'));
@@ -475,7 +476,7 @@ const server = http.createServer(async (req, res) => {
         const body = await readBody(req);
         const data = JSON.parse(await fs.readFile(chatPath, 'utf8'));
         if ('folderId' in body) {
-          data.folderId = body.folderId ? sanitiseChatId(body.folderId) : null;
+          data.folderId = body.folderId ? (sanitiseChatId(body.folderId) || null) : null;
         }
         if (typeof body.title === 'string' && body.title.trim()) {
           data.title = body.title.trim().slice(0, 120);
@@ -633,7 +634,17 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(403, BASE_SECURITY_HEADERS);
       return res.end('Forbidden');
     }
-    return await serveFile(res, resolvedStatic, { injectToken: relPath === 'index.html' });
+    const extraHeaders =
+      relPath === 'artifact-frame.html' || relPath === 'js/artifact-frame.js'
+        ? {
+            'X-Frame-Options': 'SAMEORIGIN',
+            'Content-Security-Policy': ARTIFACT_FRAME_CSP,
+          }
+        : null;
+    return await serveFile(res, resolvedStatic, {
+      injectToken: relPath === 'index.html',
+      extraHeaders,
+    });
   } catch (err) {
     if (!res.headersSent) {
       const status = err?.statusCode || (err?.code === 'ENOENT' ? 404 : 500);

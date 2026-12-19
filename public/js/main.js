@@ -106,14 +106,23 @@ async function init() {
 
   populateSettingsForm(state.settings);
 
-  await Promise.all([
-    refreshLlamaStatus(),
-    refreshChatList(),
-    refreshSkills(),
-    refreshMcp(),
-    refreshWorkspaceTree(),
-    refreshLocalModels(),
-  ]);
+  try {
+    const results = await Promise.allSettled([
+      refreshLlamaStatus(),
+      refreshChatList(),
+      refreshSkills(),
+      refreshMcp(),
+      refreshWorkspaceTree(),
+      refreshLocalModels(),
+    ]);
+    for (const r of results) {
+      if (r.status === 'rejected') {
+        console.warn('Startup refresh failed:', r.reason);
+      }
+    }
+  } catch (err) {
+    console.warn('Startup refresh error:', err);
+  }
 
   state.graph = createEmptyGraph({
     model: el('model-select')?.value || state.settings?.defaultModel || '',

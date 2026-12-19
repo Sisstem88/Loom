@@ -1,18 +1,212 @@
 import { marked } from '/vendor/marked.esm.js';
 import { escapeHtml } from './api.js';
 
+const NAMED_HTML_ENTITIES = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  colon: ':',
+  tab: '\t',
+  newline: '\n',
+  sol: '/',
+  num: '#',
+};
+
+function escapeAttr(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function decodeHtmlEntities(input) {
+  let out = String(input ?? '');
+  for (let pass = 0; pass < 3; pass++) {
+    const next = out
+      .replace(/&#x([0-9a-fA-F]+);?/g, (_, hex) => {
+        const code = parseInt(hex, 16);
+        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+      })
+      .replace(/&#(\d+);?/g, (_, dec) => {
+        const code = parseInt(dec, 10);
+        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+      })
+      .replace(/&([a-zA-Z]+);/g, (full, name) => {
+        const lower = name.toLowerCase();
+        return Object.prototype.hasOwnProperty.call(NAMED_HTML_ENTITIES, lower)
+          ? NAMED_HTML_ENTITIES[lower]
+          : full;
+      });
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
+export function sanitiseMarkdownUrl(rawUrl, { allowDataImage = false } = {}) {
+  if (typeof rawUrl !== 'string') return null;
+  const decoded = decodeHtmlEntities(rawUrl).trim();
+  if (!decoded) return null;
+
+  // Strip ASCII whitespace and control characters before inspecting the scheme
+  // so obfuscations like "java\tscript:" or "\x01javascript:" cannot bypass checks.
+  const normalised = decoded.replace(/[\u0000-\u0020\u007f]+/g, '');
+  if (!normalised) return null;
+
+  if (normalised.startsWith('#')) {
+    return decoded;
+  }
+  if (normalised.startsWith('/') && !normalised.startsWith('//')) {
+    return decoded;
+  }
+  if (allowDataImage && /^data:image\/(png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i.test(normalised)) {
+    return normalised;
+  }
+
+  const schemeMatch = normalised.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):/);
+  if (schemeMatch) {
+    const scheme = schemeMatch[1].toLowerCase();
+    if (scheme === 'http' || scheme === 'https') {
+      return decoded;
+    }
+    return null;
+  }
+
+  return null;
+}
+
+function sanitiseHtmlViaRegex(html) {
+  let clean = String(html || '')
+    .replace(/<(script|iframe|object|embed)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
+    .replace(/<\/?(?:script|iframe|object|embed)\b[^>]*>/gi, '');
+
+  const attrRe = /([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  const urlAttrs = new Set(['href', 'src', 'xlink:href', 'formaction']);
+
+  clean = clean.replace(/<([a-zA-Z][a-zA-Z0-9:-]*)(\s+[^<>]*)?(\s*\/?)>/g, (full, tagName, rawAttrs, selfClose) => {
+    if (!rawAttrs) return full;
+    const tagLower = tagName.toLowerCase();
+    const keptAttrs = [];
+    attrRe.lastIndex = 0;
+    let m;
+    while ((m = attrRe.exec(rawAttrs)) !== null) {
+      const attrName = m[1];
+      const attrLower = attrName.toLowerCase();
+      if (attrLower.startsWith('on') || attrLower === 'srcdoc') {
+        continue;
+      }
+      const hasValue = m[2] !== undefined || m[3] !== undefined || m[4] !== undefined;
+      const rawVal = m[2] ?? m[3] ?? m[4] ?? '';
+      if (urlAttrs.has(attrLower)) {
+        const allowDataImage = tagLower === 'img' && attrLower === 'src';
+        const safeUrl = sanitiseMarkdownUrl(rawVal, { allowDataImage });
+        if (!safeUrl) continue;
+        keptAttrs.push(`${attrName}="${escapeAttr(safeUrl)}"`);
+      } else if (hasValue) {
+        keptAttrs.push(`${attrName}="${escapeAttr(decodeHtmlEntities(rawVal))}"`);
+      } else {
+        keptAttrs.push(attrName);
+      }
+    }
+    const attrsStr = keptAttrs.length > 0 ? ` ${keptAttrs.join(' ')}` : '';
+    const suffix = selfClose && selfClose.includes('/') ? ' /' : '';
+    return `<${tagName}${attrsStr}${suffix}>`;
+  });
+
+  return clean;
+}
+
+export function sanitiseRenderedHtml(html) {
+  const raw = String(html || '');
+  if (!raw) return '';
+
+  if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = raw;
+    tpl.content.querySelectorAll('script, iframe, object, embed').forEach((el) => el.remove());
+
+    const urlAttrs = new Set(['href', 'src', 'xlink:href', 'formaction']);
+    tpl.content.querySelectorAll('*').forEach((el) => {
+      const tagLower = el.tagName.toLowerCase();
+      for (const attr of Array.from(el.attributes)) {
+        const nameLower = attr.name.toLowerCase();
+        if (nameLower.startsWith('on') || nameLower === 'srcdoc') {
+          el.removeAttribute(attr.name);
+          continue;
+        }
+        if (urlAttrs.has(nameLower)) {
+          const allowDataImage = tagLower === 'img' && nameLower === 'src';
+          const safeUrl = sanitiseMarkdownUrl(attr.value, { allowDataImage });
+          if (!safeUrl) {
+            el.removeAttribute(attr.name);
+          } else {
+            el.setAttribute(attr.name, safeUrl);
+          }
+        }
+      }
+    });
+    return tpl.innerHTML;
+  }
+
+  return sanitiseHtmlViaRegex(raw);
+}
+
 marked.setOptions({
   breaks: true,
   gfm: true,
 });
 
-// Escape raw HTML in Markdown chat messages so model output or errors
-// (e.g. <style> or <body> tags) can never alter Loom's own UI.
+// Escape raw HTML and harden link/image URLs and attributes in Markdown chat messages
+// so model output or errors can never inject scripts or alter Loom's own UI.
 marked.use({
   renderer: {
     html(token) {
       const raw = typeof token === 'string' ? token : token.text;
       return escapeHtml(raw);
+    },
+    link(token) {
+      const href = typeof token === 'string' ? token : token?.href;
+      const title = typeof token === 'object' && token ? token.title : '';
+      const text =
+        typeof token === 'object' && token && Array.isArray(token.tokens) && this?.parser
+          ? this.parser.parseInline(token.tokens)
+          : escapeHtml(token?.text || '');
+      const safeHref = sanitiseMarkdownUrl(href, { allowDataImage: false });
+      if (!safeHref) {
+        return text;
+      }
+      let out = `<a href="${escapeAttr(safeHref)}"`;
+      if (title) {
+        out += ` title="${escapeAttr(title)}"`;
+      }
+      if (/^https?:/i.test(safeHref)) {
+        out += ' target="_blank" rel="noopener noreferrer"';
+      }
+      out += `>${text}</a>`;
+      return out;
+    },
+    image(token) {
+      const href = typeof token === 'string' ? token : token?.href;
+      const title = typeof token === 'object' && token ? token.title : '';
+      const altText =
+        typeof token === 'object' && token && Array.isArray(token.tokens) && this?.parser
+          ? this.parser.parseInline(token.tokens, this.parser.textRenderer)
+          : String(token?.text || '');
+      const safeSrc = sanitiseMarkdownUrl(href, { allowDataImage: true });
+      if (!safeSrc) {
+        return escapeAttr(altText);
+      }
+      let out = `<img src="${escapeAttr(safeSrc)}" alt="${escapeAttr(altText)}"`;
+      if (title) {
+        out += ` title="${escapeAttr(title)}"`;
+      }
+      out += '>';
+      return out;
     },
   },
 });
@@ -314,12 +508,12 @@ export function renderMarkdownWithArtifacts(rawText) {
     });
     return `\n\n@@LOOM_ARTIFACT_${idx++}@@\n\n`;
   });
-  const html = marked.parse(replaced);
+  const html = sanitiseRenderedHtml(marked.parse(replaced));
   return { html, artifacts };
 }
 
 export function renderMarkdown(rawText) {
-  return marked.parse(String(rawText || ''));
+  return sanitiseRenderedHtml(marked.parse(String(rawText || '')));
 }
 
 export function highlightInside(container) {

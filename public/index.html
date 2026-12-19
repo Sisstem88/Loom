@@ -59,7 +59,7 @@
         <span class="hud-sep"></span>
 
         <div class="telemetry-model">
-          <select id="model-select" class="hud-select mono" title="Switch active local GGUF preset"></select>
+          <select id="model-select" class="hud-select mono" title="Switch active local GGUF preset" aria-label="Active model preset"></select>
         </div>
       </div>
 
@@ -128,7 +128,7 @@
 
     <!-- Bottom-Centre Floating Composer Dock -->
     <footer class="hud-bottom-centre">
-      <div id="slash-menu" class="slash-menu" hidden></div>
+      <div id="slash-menu" class="slash-menu" role="listbox" aria-label="Slash commands" hidden></div>
 
       <div id="composer-controls-menu" class="controls-popover" hidden>
         <div class="popover-title">Execution &amp; Tools</div>
@@ -190,10 +190,10 @@
           <span>+ Image</span>
         </button>
         <input type="file" id="raster-image-input" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" multiple hidden />
-        <label id="attach-file-btn" class="dock-btn" title="Attach document or code (.pdf, .docx, .svg, .txt, .md, .csv, .json, code)">
+        <button type="button" id="attach-file-btn" class="dock-btn" title="Attach document or code (.pdf, .docx, .svg, .txt, .md, .csv, .json, code)">
           <span>+ File</span>
-          <input type="file" id="image-input" accept=".pdf,.docx,.txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.yaml,.yml,.xml,.svg,.mmd,.log,.ini,.toml,.html,.htm,.css,.js,.mjs,.ts,.tsx,.jsx,.py,.sh,.sql,.rs,.go,.c,.cpp,.h" multiple hidden />
-        </label>
+        </button>
+        <input type="file" id="image-input" accept=".pdf,.docx,.txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.yaml,.yml,.xml,.svg,.mmd,.log,.ini,.toml,.html,.htm,.css,.js,.mjs,.ts,.tsx,.jsx,.py,.sh,.sql,.rs,.go,.c,.cpp,.h" multiple hidden />
         <button type="button" id="composer-skills-btn" class="dock-btn" title="Skills &amp; slash commands">
           <span id="composer-skills-label">/ Skills</span>
         </button>
@@ -205,6 +205,7 @@
           id="prompt-input"
           rows="1"
           placeholder="Message local AI..."
+          aria-label="Prompt message input"
         ></textarea>
 
         <button type="button" id="send-btn" class="run-btn">Run →</button>
@@ -216,7 +217,7 @@
     <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
 
     <!-- Drawer 1: Projects & Saved Canvases -->
-    <aside id="drawer-projects" class="drawer" hidden>
+    <aside id="drawer-projects" class="drawer" role="dialog" aria-modal="true" aria-label="Canvases" hidden>
       <div class="drawer-header">
         <div>
           <div class="drawer-kicker mono">[ PROJECTS &amp; SAVED CANVASES ]</div>
@@ -234,7 +235,7 @@
     </aside>
 
     <!-- Drawer 2: Workspace & Folder Memory -->
-    <aside id="drawer-workspace" class="drawer" hidden>
+    <aside id="drawer-workspace" class="drawer" role="dialog" aria-modal="true" aria-label="Workspace" hidden>
       <div class="drawer-header">
         <div>
           <div class="drawer-kicker mono">[ WORKSPACE &amp; PROJECT MEMORY ]</div>
@@ -258,7 +259,7 @@
     </aside>
 
     <!-- Drawer 3: Models & Hugging Face Hub -->
-    <aside id="drawer-models" class="drawer drawer-wide" hidden>
+    <aside id="drawer-models" class="drawer drawer-wide" role="dialog" aria-modal="true" aria-label="Models and GGUF Presets" hidden>
       <div class="drawer-header">
         <div>
           <div class="drawer-kicker mono">[ LOCAL INFERENCE &amp; HUGGING FACE HUB ]</div>
@@ -295,6 +296,7 @@
               id="hf-search-input"
               class="search-input"
               placeholder="Search Hugging Face (e.g. Swift-1.5, Qwen3.8, Gemma 4, or owner/repo)..."
+              aria-label="Search Hugging Face GGUF models"
             />
             <button type="submit" id="hf-search-btn" class="btn-primary btn-sm">Search</button>
           </form>
@@ -353,7 +355,7 @@
     </aside>
 
     <!-- Drawer 4: Settings (General/Sampler, MCP Servers, Skills) -->
-    <aside id="drawer-settings" class="drawer drawer-wide" hidden>
+    <aside id="drawer-settings" class="drawer drawer-wide" role="dialog" aria-modal="true" aria-label="Settings" hidden>
       <div class="drawer-header">
         <div>
           <div class="drawer-kicker mono">[ RUNTIME, MCP &amp; SKILLS ]</div>
@@ -629,7 +631,7 @@
 
           <div id="mcp-json-view" class="sub-block" hidden>
             <p class="hint">Edit standard <code>mcpServers</code> JSON directly:</p>
-            <textarea id="mcp-raw-json" class="code-textarea" rows="16"></textarea>
+            <textarea id="mcp-raw-json" class="code-textarea" rows="16" aria-label="Raw MCP servers JSON configuration"></textarea>
             <div class="row-gap">
               <button type="button" id="mcp-save-raw-btn" class="btn-primary btn-sm">Apply JSON Config</button>
             </div>
@@ -641,7 +643,7 @@
             <span class="hint">Enable skills for runs or type <code>/skill-name</code></span>
             <button type="button" id="skill-new-btn" class="btn-primary btn-xs">+ New Skill</button>
           </div>
-          <input type="search" id="skill-search-input" class="search-input" placeholder="Search skills (e.g. tdd, grill-me, frontend-design)..." />
+          <input type="search" id="skill-search-input" class="search-input" placeholder="Search skills (e.g. tdd, grill-me, frontend-design)..." aria-label="Search skills" />
           <div id="skill-filter-bar" class="skill-filter-bar">
             <button type="button" class="btn-ghost btn-xs active" data-skill-source="all">All</button>
             <button type="button" class="btn-ghost btn-xs" data-skill-source="mattpocock">Matt Pocock</button>
@@ -688,6 +690,7 @@
             class="code-textarea"
             rows="14"
             placeholder="No project memory yet. Click 'Summarise Folder Chats' or write notes manually..."
+            aria-label="Project folder memory"
           ></textarea>
           <div class="modal-footer-split">
             <div class="row-gap">

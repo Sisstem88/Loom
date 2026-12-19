@@ -22,13 +22,15 @@ const configMod = await import('../lib/config.mjs');
 const themeStudioMod = await import('../public/js/theme-studio.js');
 
 const {
+  renderMarkdown,
   renderMarkdownWithArtifacts,
   sanitiseArtifactContent,
+  sanitiseRenderedHtml,
   buildArtifactSrcdoc,
 } = artifactsMod;
 
 const { DEFAULT_SETTINGS } = configMod;
-const { BUILTIN_THEMES, normaliseHex } = themeStudioMod;
+const { BUILTIN_THEMES, normaliseHex, parseJsonTheme } = themeStudioMod;
 
 describe('public/js/artifacts.js', () => {
   it('renderMarkdownWithArtifacts escapes raw <script> and <style> HTML while extracting artifacts', () => {
@@ -117,6 +119,59 @@ describe('public/js/artifacts.js', () => {
     const srcdoc = buildArtifactSrcdoc({ type: 'html', content: html });
     assert.ok(srcdoc.includes('<script src="/vendor/mermaid.min.js"></script>'));
     assert.ok(!srcdoc.includes('cdn.jsdelivr.net'));
+  });
+
+  it('escapes image alt/title/src attributes and blocks javascript:, vbscript:, data:text/html, and entity-obfuscated URLs', () => {
+    const md = [
+      '![x" onerror=alert(1)](https://example.com/pic.png "ti\'tle<>")',
+      '![src-break](https://example.com/pic.png"onerror="alert(1))',
+      '',
+      '[x](javascript:alert(1))',
+      '[x2](javascript&#58;alert(2))',
+      '[x3](&#x6a;avascript:alert(3))',
+      '[x4](java&#x09;script:alert(4))',
+      '[x5](vbscript:msgbox(1))',
+      '[x6](data:text/html,<script>alert(1)</script>)',
+      '![bad-data](data:text/html,<script>alert(1)</script>)',
+      '![ok-png](data:image/png;base64,iVBORw0KGgo=)',
+      '[safe-ext](https://example.com/docs?a=1&b=2)',
+      '[safe-rel](/docs/guide.md#intro)',
+      '[safe-hash](#section-2)',
+    ].join('\n');
+
+    const { html } = renderMarkdownWithArtifacts(md);
+    assert.ok(html.includes('alt="x&quot; onerror=alert(1)"'));
+    assert.ok(html.includes('src="https://example.com/pic.png&quot;onerror=&quot;alert(1)"'));
+    assert.ok(html.includes('title="ti&#39;tle&lt;&gt;"'));
+    assert.doesNotMatch(html, /"(?:\s+)onerror=/i);
+    assert.doesNotMatch(html, /href\s*=\s*["'][^"']*(?:javascript|vbscript|data:text\/html)/i);
+    assert.doesNotMatch(html, /src\s*=\s*["'][^"']*data:text\/html/i);
+    assert.ok(html.includes('src="data:image/png;base64,iVBORw0KGgo="'));
+    assert.ok(html.includes('href="https://example.com/docs?a=1&amp;b=2"'));
+    assert.ok(html.includes('href="/docs/guide.md#intro"'));
+    assert.ok(html.includes('href="#section-2"'));
+
+    const directMd = renderMarkdown('![y" onclick="alert(1)](https://example.com/y.png)');
+    assert.doesNotMatch(directMd, /"(?:\s+)onclick=/i);
+    assert.ok(directMd.includes('alt="y&quot; onclick=&quot;alert(1)"'));
+  });
+
+  it('sanitiseRenderedHtml strips dangerous tags, on* handlers, srcdoc, and unsafe href/src schemes', () => {
+    const dirty = [
+      '<p onclick="alert(1)" onmouseover=boom()>Hello</p>',
+      '<script>alert(1)</script>',
+      '<iframe src="https://evil.example" srcdoc="<script>1</script>"></iframe>',
+      '<object data="x"></object><embed src="x">',
+      '<a href="javascript&#58;alert(1)" onclick="x()">bad</a>',
+      '<img src="https://example.com/a.png" onerror="alert(1)" alt="ok">',
+    ].join('');
+
+    const clean = sanitiseRenderedHtml(dirty);
+    assert.doesNotMatch(clean, /<script|<iframe|<object|<embed/i);
+    assert.doesNotMatch(clean, /\son(?:click|mouseover|error)=/i);
+    assert.doesNotMatch(clean, /javascript:/i);
+    assert.ok(clean.includes('<p>Hello</p>'));
+    assert.ok(clean.includes('<img src="https://example.com/a.png" alt="ok">'));
   });
 });
 
@@ -257,5 +312,16 @@ describe('lib/config.mjs & public/js/theme-studio.js', () => {
     }
 
     assert.deepEqual(missing, [], `Missing DOM IDs in public/index.html: ${missing.join(', ')}`);
+  });
+
+  it('parseJsonTheme performs lossless round-trip import of exported Loom themes', () => {
+    for (const theme of BUILTIN_THEMES) {
+      const exportedJson = JSON.stringify(theme, null, 2);
+      const imported = parseJsonTheme(exportedJson);
+      assert.equal(imported.name, theme.name);
+      assert.equal(imported.isCustom, true);
+      assert.equal(imported.category, 'Custom');
+      assert.deepEqual(imported.tokens, theme.tokens);
+    }
   });
 });

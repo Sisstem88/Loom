@@ -634,8 +634,44 @@ function parseTomlTheme(rawText, nameInput) {
   };
 }
 
-function parseJsonTheme(rawText, fallbackName) {
+export function parseJsonTheme(rawText, fallbackName) {
   const obj = JSON.parse(rawText);
+  // Loom exported Theme format { name, tokens: { bgCanvas, bgSurface, ... } }
+  if (obj && obj.tokens && obj.tokens.bgCanvas) {
+    const tk = obj.tokens;
+    const bgCanvas = normaliseHex(tk.bgCanvas, '#0B0C0E');
+    const bgSurface = normaliseHex(tk.bgSurface, '#141619');
+    const accent = normaliseHex(tk.accent, '#38BDF8');
+    const accentSecondary = normaliseHex(tk.accentSecondary, accent);
+    const wireDim = normaliseHex(tk.wireDim, '#343942');
+    const ink = normaliseHex(tk.ink, '#F5F6F7');
+    const inkSecondary = normaliseHex(tk.inkSecondary, '#8E95A2');
+    return {
+      id: `json_${Date.now()}`,
+      name: obj.name || fallbackName || 'Imported Loom Theme',
+      category: 'Custom',
+      isCustom: true,
+      description: obj.description || 'Imported from Loom JSON',
+      tokens: {
+        bgCanvas,
+        bgSurface,
+        bgElev: normaliseHex(tk.bgElev, mixHex(bgSurface, bgCanvas, 0.45)),
+        bgHover: normaliseHex(tk.bgHover, mixHex(bgSurface, accent, 0.14)),
+        border: normaliseHex(tk.border, mixHex(bgSurface, wireDim, 0.5)),
+        borderDim: normaliseHex(tk.borderDim, mixHex(bgSurface, bgCanvas, 0.55)),
+        wireDim,
+        ink,
+        inkSecondary,
+        inkMuted: normaliseHex(tk.inkMuted, mixHex(inkSecondary, bgCanvas, 0.4)),
+        accent,
+        accentSecondary,
+        online: normaliseHex(tk.online, '#22C55E'),
+        processing: normaliseHex(tk.processing, accentSecondary),
+        danger: normaliseHex(tk.danger, '#EF4444'),
+      },
+    };
+  }
+
   // Parallax ThemePreset format { name, tokens: { '--plx-bg': ... } }
   if (obj && obj.tokens && obj.tokens['--plx-bg']) {
     const tk = obj.tokens;
