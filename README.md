@@ -42,7 +42,7 @@ Loom lays out every conversation as an interactive spatial graph (DAG) running d
 | **Live Artifacts** | Sandboxed `html`, `svg`, offline `mermaid`, `markdown`, and `code` outputs extracted inline from turns. |
 | **Skills (`SKILL.md`)** | Reusable `/` slash-command workflows stored in `~/.local/share/loom/skills/`. |
 | **Theme Studio (`colors.toml` / `.json`)** | Curated presets, per-window colour overrides, and Omarchy TOML or Apogee/Parallax JSON themes. |
-| **MCP Servers (`mcp-servers.json`)** | Stdio and HTTP/SSE Model Context Protocol tool servers configured via UI or JSON. |
+| **MCP Servers (`mcp-servers.json`)** | Stdio and HTTP/SSE Model Context Protocol tool servers configured via UI or JSON. Includes [`sculta`](https://github.com/wrong-nebula/sculta) by [`wrong-nebula`](https://github.com/wrong-nebula) (pure-Rust 3D CAD/mesh modelling via `npx -y -p sculta-3d sculta-mcp`, toggleable in **MCP Servers**) out of the box. |
 
 ---
 
@@ -96,6 +96,12 @@ Loom binds to `127.0.0.1` by default for single-user local use. When Workspace T
 * [Architecture Overview](docs/ARCHITECTURE.md)
 * [Contributing Guide](CONTRIBUTING.md)
 * [Security Policy](SECURITY.md)
+
+---
+
+## Credits
+
+* **[Sculta](https://github.com/wrong-nebula/sculta)** by **[wrong-nebula](https://github.com/wrong-nebula)** — pure-Rust headless 3D CAD and mesh modelling engine (`sculta-3d` / `sculta-mcp`), shipped as a built-in default MCP server in Loom.
 
 ---
 
