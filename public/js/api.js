@@ -33,10 +33,20 @@ export const state = {
 
 export const el = (id) => document.getElementById(id);
 
+export function getSessionToken() {
+  return document.querySelector('meta[name="loom-session-token"]')?.getAttribute('content') || '';
+}
+
 export async function api(path, options = {}) {
+  const token = getSessionToken();
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(token ? { 'X-Loom-Token': token } : {}),
+    ...(options.headers || {}),
+  };
   const res = await fetch(path, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
     ...options,
+    headers,
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || res.statusText);

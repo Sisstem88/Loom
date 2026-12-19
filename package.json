@@ -1,6 +1,6 @@
 {
   "name": "loom",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "description": "Loom local AI studio UI for llama-server with Artifacts, local file tools, MCP servers, and Skills.",

@@ -192,8 +192,19 @@ describe('Release readiness: fresh-user blank-slate server integration', () => {
 
     await waitForServer(BASE_URL, child, getLogs);
 
+    // Fetch index.html to extract the per-session auth token
+    const homeRes = await fetch(`${BASE_URL}/`);
+    assert.equal(homeRes.status, 200);
+    const homeHtml = await homeRes.text();
+    const tokenMatch = homeHtml.match(/<meta name="loom-session-token" content="([a-f0-9]+)"/i);
+    assert.ok(tokenMatch && tokenMatch[1], 'index.html should include per-session loom-session-token meta tag');
+    const authHeaders = {
+      'X-Loom-Token': tokenMatch[1],
+      'Content-Type': 'application/json',
+    };
+
     // 1. Settings reflect blank-slate defaults and configured workspace
-    const settingsRes = await fetch(`${BASE_URL}/api/settings`);
+    const settingsRes = await fetch(`${BASE_URL}/api/settings`, { headers: authHeaders });
     assert.equal(settingsRes.status, 200);
     const settings = await settingsRes.json();
     assert.equal(settings.defaultModel, '');
@@ -201,7 +212,7 @@ describe('Release readiness: fresh-user blank-slate server integration', () => {
     assert.equal(settings.activeThemeId, 'loom-monochrome');
 
     // 2. Local models still report valid diskFreeGiB when ~/llama.cpp/models does not exist
-    const modelsRes = await fetch(`${BASE_URL}/api/models/local`);
+    const modelsRes = await fetch(`${BASE_URL}/api/models/local`, { headers: authHeaders });
     assert.equal(modelsRes.status, 200);
     const localModels = await modelsRes.json();
     assert.ok(localModels.hardware, 'Expected hardware telemetry object');
@@ -211,7 +222,7 @@ describe('Release readiness: fresh-user blank-slate server integration', () => {
     );
 
     // 3. Llama status reports offline and no systemd unit available
-    const statusRes = await fetch(`${BASE_URL}/api/llama/status`);
+    const statusRes = await fetch(`${BASE_URL}/api/llama/status`, { headers: authHeaders });
     assert.equal(statusRes.status, 200);
     const llamaStatus = await statusRes.json();
     assert.equal(llamaStatus.online, false);
@@ -220,7 +231,7 @@ describe('Release readiness: fresh-user blank-slate server integration', () => {
     // 4. Controlling llama-server without systemd returns 400 with manual start instructions
     const controlRes = await fetch(`${BASE_URL}/api/llama/control`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders,
       body: JSON.stringify({ action: 'start' }),
     });
     assert.equal(controlRes.status, 400);
@@ -230,7 +241,7 @@ describe('Release readiness: fresh-user blank-slate server integration', () => {
     assert.match(controlBody.error, /start llama-server manually/i);
 
     // 5. Missing chat returns 404
-    const missingChatRes = await fetch(`${BASE_URL}/api/chats/missing_id`);
+    const missingChatRes = await fetch(`${BASE_URL}/api/chats/missing_id`, { headers: authHeaders });
     assert.equal(missingChatRes.status, 404);
 
     // 6. Favicon routes return expected status codes

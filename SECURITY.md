@@ -12,11 +12,12 @@
 
 Loom is designed for single-user local execution with no cloud accounts or telemetry:
 
-- **Localhost Binding**: `server.mjs` binds to `127.0.0.1` on port `8084` by default (`LOOM_HOST` / `LOOM_PORT`). Loom does not include built-in user authentication; **do not expose Loom on `0.0.0.0` or untrusted networks without placing it behind proper authentication and TLS.**
+- **Localhost Binding & DNS-Rebinding Protection**: `server.mjs` binds to `127.0.0.1` on port `8084` by default (`LOOM_HOST` / `LOOM_PORT`) and rejects any request whose `Host` header does not match `127.0.0.1:<port>`, `localhost:<port>`, or the configured host. **Do not expose Loom on `0.0.0.0` or untrusted networks without placing it behind proper authentication and TLS.**
+- **Cross-Origin, Content-Type & Per-Session Token Guards**: `lib/server-security.mjs` rejects requests with untrusted `Origin` headers (including `null`) and `OPTIONS` preflights, requires `Content-Type: application/json` on all `POST`, `PUT`, `PATCH`, and `DELETE` `/api/*` requests, and injects a random 32-byte per-session token (`X-Loom-Token`) into `index.html` (`Cache-Control: no-store`) required on `/api/*` routes (aside from `GET /api/health`).
 - **Workspace Containment**: `lib/workspace.mjs` guards file tools (`list_files`, `read_file`, `write_file`, `append_file`, `edit_file`) with `fs.realpath` containment checks — including walking up to the nearest existing parent for dangling symlinks — to block `..` traversal and symlink escapes outside `workspaceRoot`.
 - **Shell Execution Scope**: When Workspace Tools and the shell tool are enabled, `run_command` executes local shell commands inside `workspaceRoot`. Disable Workspace/Shell tools in Settings when running untrusted prompts or models.
-- **Sandboxed Artifacts & Markdown Escaping**: `public/js/artifacts.js` escapes raw HTML in Markdown chat messages and isolates `html`, `svg`, and `mermaid` (`securityLevel: 'strict'`) artifact previews inside sandboxed frames using locally served `/vendor/*` scripts.
-- **Static & API Hardening**: `server.mjs` enforces a 2 MiB JSON request body limit, sanitises chat IDs, and restricts static file serving strictly within `public/`.
+- **Sandboxed Artifacts & Markdown Escaping**: `public/js/artifacts.js` escapes raw HTML in Markdown chat messages and isolates `html`, `svg`, and `mermaid` (`securityLevel: 'strict'`) artifact previews inside sandboxed frames (`allow-scripts allow-modals`, opaque origin) using locally served `/vendor/*` scripts.
+- **Static & API Hardening**: `server.mjs` sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`, enforces a 2 MiB JSON request body limit (40 MiB for chat/attachment uploads), sanitises chat IDs, and restricts static file serving strictly within `public/`.
 
 ---
 

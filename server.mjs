@@ -30,11 +30,17 @@ import {
 } from './lib/models.mjs';
 import { ensureDagChat, isDagChat, resolveAncestorMessages } from './lib/dag.mjs';
 import { extractDocumentAttachment } from './lib/attachments.mjs';
+import {
+  generateSessionToken,
+  injectSessionTokenHtml,
+  validateRequestSecurity,
+} from './lib/server-security.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const PORT = Number(process.env.LOOM_PORT) || 8084;
 const HOST = process.env.LOOM_HOST || '127.0.0.1';
+const SESSION_TOKEN = generateSessionToken();
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -46,8 +52,18 @@ const MIME_TYPES = {
   '.png': 'image/png',
 };
 
+const BASE_SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+};
+
 function sendJson(res, status, data) {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.writeHead(status, {
+    ...BASE_SECURITY_HEADERS,
+    'Cache-Control': 'no-store',
+    'Content-Type': 'application/json; charset=utf-8',
+  });
   res.end(JSON.stringify(data));
 }
 
@@ -68,14 +84,28 @@ async function readBody(req, maxBytes = 2 * 1024 * 1024) {
   return raw ? JSON.parse(raw) : {};
 }
 
-async function serveFile(res, filePath) {
+async function serveFile(res, filePath, { injectToken = false } = {}) {
   try {
-    const data = await fs.readFile(filePath);
     const ext = path.extname(filePath).toLowerCase();
-    res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+    if (injectToken && ext === '.html') {
+      const rawHtml = await fs.readFile(filePath, 'utf8');
+      const html = injectSessionTokenHtml(rawHtml, SESSION_TOKEN);
+      res.writeHead(200, {
+        ...BASE_SECURITY_HEADERS,
+        'Cache-Control': 'no-store',
+        'Content-Type': MIME_TYPES[ext],
+      });
+      res.end(html);
+      return;
+    }
+    const data = await fs.readFile(filePath);
+    res.writeHead(200, {
+      ...BASE_SECURITY_HEADERS,
+      'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+    });
     res.end(data);
   } catch {
-    res.writeHead(404);
+    res.writeHead(404, BASE_SECURITY_HEADERS);
     res.end('Not found');
   }
 }
@@ -205,6 +235,19 @@ function sanitiseChatId(id) {
 const server = http.createServer(async (req, res) => {
   const reqUrl = new URL(req.url, `http://${HOST}:${PORT}`);
   const pathname = reqUrl.pathname;
+
+  const activePort = server.address()?.port || PORT;
+  const sec = validateRequestSecurity({
+    method: req.method,
+    pathname,
+    headers: req.headers,
+    host: HOST,
+    port: activePort,
+    sessionToken: SESSION_TOKEN,
+  });
+  if (!sec.ok) {
+    return sendJson(res, sec.status, { error: sec.error });
+  }
 
   try {
     // Shared and vendor assets for offline Markdown, syntax highlighting, and diagrams
@@ -545,8 +588,9 @@ const server = http.createServer(async (req, res) => {
       req.on('close', () => abortController.abort());
 
       res.writeHead(200, {
+        ...BASE_SECURITY_HEADERS,
         'Content-Type': 'text/event-stream; charset=utf-8',
-        'Cache-Control': 'no-cache',
+        'Cache-Control': 'no-cache, no-store',
         Connection: 'keep-alive',
       });
 
@@ -578,7 +622,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/favicon.ico' && req.method === 'GET') {
-      res.writeHead(204);
+      res.writeHead(204, BASE_SECURITY_HEADERS);
       return res.end();
     }
 
@@ -586,10 +630,10 @@ const server = http.createServer(async (req, res) => {
     let relPath = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
     const resolvedStatic = path.resolve(PUBLIC_DIR, relPath);
     if (resolvedStatic !== PUBLIC_DIR && !resolvedStatic.startsWith(PUBLIC_DIR + path.sep)) {
-      res.writeHead(403);
+      res.writeHead(403, BASE_SECURITY_HEADERS);
       return res.end('Forbidden');
     }
-    return await serveFile(res, resolvedStatic);
+    return await serveFile(res, resolvedStatic, { injectToken: relPath === 'index.html' });
   } catch (err) {
     if (!res.headersSent) {
       const status = err?.statusCode || (err?.code === 'ENOENT' ? 404 : 500);

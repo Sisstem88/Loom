@@ -6,6 +6,20 @@ The format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ---
 
+## [1.0.1] — 2026-12-19
+
+### Security
+- Hardened `server.mjs` (`lib/server-security.mjs`) against cross-site request forgery and DNS-rebinding attacks: added strict `Host` header allowlisting, strict `Origin` header validation, `Content-Type: application/json` enforcement on all mutating `/api/*` routes (`POST`, `PUT`, `PATCH`, `DELETE`), security response headers (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`), and a per-session `X-Loom-Token` injected into `index.html` for `public/js/api.js` and `public/js/hud.js`.
+- Added unit and HTTP integration security tests in `test/server-security.test.mjs`.
+
+### Added
+- Built-in default [`sculta`](https://github.com/wrong-nebula/sculta) 3D CAD MCP server (`npx -y -p sculta-3d sculta-mcp`), `/sculta-3d` starter skill, workspace `cwd` routing for stdio MCP servers, and inline base64 image payload filtering.
+
+### Fixed
+- Grouped split GGUF shards in local model inventory and deleted all shards, `.part` leftovers, unreferenced `mmproj` files, and stale `defaultModel` entries during full model removal; filtered standalone `mtp-*` sidecars from Hugging Face inspection.
+
+---
+
 ## [1.0.0] — 2026-12-17
 
 ### Added

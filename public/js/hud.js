@@ -1,4 +1,4 @@
-import { api, el, escapeHtml, state } from './api.js';
+import { api, el, escapeHtml, getSessionToken, state } from './api.js';
 import { extractArtifactsFromText } from './artifacts.js';
 import { focusNodeInView, recentreCanvas } from './canvas.js';
 import {
@@ -704,9 +704,13 @@ export async function sendPrompt(overrideText) {
   };
 
   try {
+    const token = getSessionToken();
     const res = await fetch('/api/chat', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { 'X-Loom-Token': token } : {}),
+      },
       signal: state.abortController.signal,
       body: JSON.stringify({
         model: state.graph.model,
