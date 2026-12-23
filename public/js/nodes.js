@@ -8,7 +8,7 @@ import {
   sanitiseRenderedHtml,
 } from './artifacts.js';
 import { attachNodeDrag, focusNodeInView, renderMinimap, schedulePersistViewport, syncWires } from './canvas.js';
-import { getActivePathHighlight, getChildrenIds, getSubtreeIds, pruneSubtree } from './graph.js';
+import { getActivePathHighlight, getChildrenIds, getParentId, getSubtreeIds, pruneSubtree } from './graph.js';
 import {
   cycleStackCard,
   fanOutStack,
@@ -276,6 +276,20 @@ function renderReasoningBody(node, bodyEl) {
     scroll.appendChild(md);
   }
 
+  if (data.agentId && data.sandboxDiff?.changedFiles?.length > 0) {
+    const diffBox = document.createElement('div');
+    diffBox.className = 'swarm-diff-box mono';
+    const filesPreview = data.sandboxDiff.changedFiles
+      .slice(0, 6)
+      .map((f) => `${f.status === 'added' ? '+' : f.status === 'deleted' ? '-' : '~'} ${f.path}`)
+      .join(', ');
+    const extraCount = data.sandboxDiff.changedFiles.length > 6
+      ? ` (+${data.sandboxDiff.changedFiles.length - 6} more)`
+      : '';
+    diffBox.textContent = `Sandbox changes (${data.sandboxDiff.changedFiles.length}): ${filesPreview}${extraCount}${data.appliedToWorkspace ? ' · Applied ✓' : ''}`;
+    scroll.appendChild(diffBox);
+  }
+
   bodyEl.appendChild(scroll);
 }
 
@@ -284,8 +298,12 @@ function renderWorkspaceTreeBody(node, bodyEl, footerEl) {
   const data = node.data || {};
   const touched = Array.isArray(data.touchedFiles) ? data.touchedFiles : [];
   const touchedMap = new Map(touched.map((t) => [t.path, t]));
+  const parentId = getParentId(state.graph, node.id);
+  const parentNode = parentId ? state.graph?.nodes?.[parentId] : null;
+  const swarmTurnId = parentNode?.data?.swarmTurnId || null;
+  const swarmAgentId = parentNode?.data?.agentId || null;
 
-  // Merge touched files with live workspace files so the tree feels rich and accurate
+  // Merge touched files with live workspace files (unless scoped to an isolated swarm sandbox)
   const entries = [];
   const seen = new Set();
   for (const t of touched) {
@@ -293,12 +311,14 @@ function renderWorkspaceTreeBody(node, bodyEl, footerEl) {
     seen.add(t.path);
     entries.push({ path: t.path, type: 'file', action: t.action, size: null });
   }
-  for (const wf of state.workspaceFiles || []) {
-    if (entries.length >= 18) break;
-    if (!seen.has(wf.path)) {
-      seen.add(wf.path);
-      const t = touchedMap.get(wf.path);
-      entries.push({ path: wf.path, type: wf.type, action: t?.action || null, size: wf.size });
+  if (!swarmTurnId) {
+    for (const wf of state.workspaceFiles || []) {
+      if (entries.length >= 18) break;
+      if (!seen.has(wf.path)) {
+        seen.add(wf.path);
+        const t = touchedMap.get(wf.path);
+        entries.push({ path: wf.path, type: wf.type, action: t?.action || null, size: wf.size });
+      }
     }
   }
 
@@ -309,22 +329,29 @@ function renderWorkspaceTreeBody(node, bodyEl, footerEl) {
   preview.className = 'tree-code-preview';
   preview.hidden = true;
 
+  const cacheScope = swarmTurnId && swarmAgentId ? `${swarmTurnId}:${swarmAgentId}:` : '';
   const loadPreview = async (filePath) => {
     data.activePath = filePath;
-    if (footerEl) footerEl.textContent = `Work / ${filePath}`;
-    if (filePreviewCache.has(filePath)) {
-      const cached = filePreviewCache.get(filePath);
+    const prefix = swarmAgentId ? `${swarmAgentId} / ` : 'Work / ';
+    if (footerEl) footerEl.textContent = `${prefix}${filePath}`;
+    const cacheKey = `${cacheScope}${filePath}`;
+    if (filePreviewCache.has(cacheKey)) {
+      const cached = filePreviewCache.get(cacheKey);
       preview.hidden = false;
       preview.textContent = cached.previewText;
       return;
     }
     try {
-      const fileData = await api(`/api/workspace/file?path=${encodeURIComponent(filePath)}`);
+      const endpoint =
+        swarmTurnId && swarmAgentId
+          ? `/api/swarm/file?turnId=${encodeURIComponent(swarmTurnId)}&agentId=${encodeURIComponent(swarmAgentId)}&path=${encodeURIComponent(filePath)}`
+          : `/api/workspace/file?path=${encodeURIComponent(filePath)}`;
+      const fileData = await api(endpoint);
       const info = {
         totalLines: fileData.totalLines || 0,
         previewText: (fileData.rawContent || '').split(/\r?\n/).slice(0, 60).join('\n'),
       };
-      filePreviewCache.set(filePath, info);
+      filePreviewCache.set(cacheKey, info);
       preview.hidden = false;
       preview.textContent = info.previewText || '(empty file)';
     } catch (err) {
@@ -343,7 +370,7 @@ function renderWorkspaceTreeBody(node, bodyEl, footerEl) {
       : item.action === 'read_file' ? 'READ'
       : isActive ? 'ACTIVE'
       : '';
-    const cached = filePreviewCache.get(item.path);
+    const cached = filePreviewCache.get(`${cacheScope}${item.path}`);
     const metaLabel = actionLabel
       ? cached ? `${actionLabel} · ${cached.totalLines}L` : actionLabel
       : item.type === 'dir' ? 'dir' : `${item.size ?? ''} B`;
@@ -685,16 +712,50 @@ function buildNodeElement(node, stackGroup = null) {
 
   const skipBody = node.collapsed || stackRank > 0;
   if (node.type === 'prompt') {
-    titleText = '[ PROMPT · INPUT ]';
-    subText = `${idxStr} · task_definition`;
-    headerActions = createHeaderActions(node, { allowBranch: true });
+    const swarmMeta = node.data?.swarm;
+    titleText = swarmMeta ? `[ PROMPT · SWARM ×${swarmMeta.agentCount || 4} ]` : '[ PROMPT · INPUT ]';
+    subText = swarmMeta ? `${idxStr} · swarm_task` : `${idxStr} · task_definition`;
+    const extraButtons = [];
+    if (swarmMeta) {
+      const msgCount = Array.isArray(swarmMeta.boardMessages) ? swarmMeta.boardMessages.length : 0;
+      const isBoardOpen = state.activeSwarmPromptId === node.id && !el('swarm-board-panel')?.hidden;
+      extraButtons.push(
+        makeActionBtn(
+          `Board (${msgCount})`,
+          'Toggle Swarm Message Board for this turn',
+          () => nodeCallbacks.onToggleSwarmBoard?.(node.id),
+          isBoardOpen
+        )
+      );
+    }
+    headerActions = createHeaderActions(node, { allowBranch: true, extraButtons });
     if (!skipBody) renderPromptBody(node, body);
-    footer.innerHTML = `<span>Input</span><span>Created: ${formatTime(node.createdAt)}</span>`;
+    footer.innerHTML = `<span>${swarmMeta ? 'Swarm Input' : 'Input'}</span><span>Created: ${formatTime(node.createdAt)}</span>`;
   } else if (node.type === 'reasoning') {
-    titleText = node.data?.isCompactionSummary ? '[ CONTEXT · COMPACTED ]' : '[ REASONING & TOOLS ]';
+    const agentLabel = node.data?.agentId ? String(node.data.agentId).toUpperCase() : '';
+    titleText = node.data?.isCompactionSummary
+      ? '[ CONTEXT · COMPACTED ]'
+      : agentLabel
+        ? `[ SWARM · ${agentLabel} ]`
+        : '[ REASONING & TOOLS ]';
     const effort = String(node.data?.thinkingLevel || 'medium').toUpperCase();
-    subText = `${idxStr} · tool_trace · Thinking: ${effort}`;
-    headerActions = createHeaderActions(node, { allowBranch: true });
+    subText = agentLabel
+      ? `${idxStr} · sandbox_worker · Thinking: ${effort}`
+      : `${idxStr} · tool_trace · Thinking: ${effort}`;
+    const extraButtons = [];
+    const diffCount = node.data?.sandboxDiff?.changedFiles?.length || 0;
+    if (agentLabel && diffCount > 0) {
+      const applied = Boolean(node.data?.appliedToWorkspace);
+      extraButtons.push(
+        makeActionBtn(
+          applied ? 'Applied ✓' : `Apply (${diffCount})`,
+          'Apply this worker sandbox changes to the main workspace',
+          () => nodeCallbacks.onApplySwarmSandbox?.(node.id),
+          applied
+        )
+      );
+    }
+    headerActions = createHeaderActions(node, { allowBranch: true, extraButtons });
     if (!skipBody) renderReasoningBody(node, body);
     const speed = node.data?.speedText || (node.data?._streaming ? 'Streaming...' : 'Complete');
     footer.innerHTML = `<span>${escapeHtml(speed)}</span><span>${formatTime(node.createdAt)}</span>`;

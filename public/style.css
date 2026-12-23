@@ -2406,3 +2406,162 @@ input:focus, textarea:focus, select:focus {
   padding: 4px 6px !important;
   font-size: 11px !important;
 }
+
+/* Swarm Controls & Toggleable Message Board */
+.swarm-controls-pill {
+  gap: 6px;
+}
+.swarm-controls-pill[hidden] {
+  display: none;
+}
+
+.swarm-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent, #f38d70);
+}
+
+.swarm-agent-select {
+  background: transparent;
+  border: none;
+  color: var(--ink);
+  font-size: 11px;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+.swarm-board-panel {
+  position: fixed;
+  top: 66px;
+  left: 16px;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 190px);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  z-index: 38;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.36);
+  overflow: hidden;
+}
+.swarm-board-panel[hidden] {
+  display: none;
+}
+
+.swarm-board-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-dim);
+  background: var(--bg-elev);
+}
+
+.swarm-board-kicker {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--accent, var(--ink-muted));
+}
+
+.swarm-board-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 280px;
+}
+
+.swarm-board-agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-dim);
+  background: var(--bg-surface);
+}
+.swarm-board-agents:empty {
+  display: none;
+}
+
+.swarm-agent-chip {
+  font-size: 10px;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  color: var(--ink-secondary);
+  background: var(--bg-elev);
+}
+.swarm-agent-chip.status-running {
+  border-color: var(--processing, #f9cc6c);
+  color: var(--processing, #f9cc6c);
+}
+.swarm-agent-chip.status-done {
+  border-color: var(--online, #22c55e);
+  color: var(--online, #22c55e);
+}
+.swarm-agent-chip.status-error {
+  border-color: var(--danger, #ef4444);
+  color: var(--danger, #ef4444);
+}
+
+.swarm-board-messages {
+  flex: 1;
+  min-height: 120px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.swarm-board-empty {
+  font-size: 12px;
+  color: var(--ink-muted);
+  line-height: 1.45;
+}
+
+.swarm-board-msg {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-dim);
+  background: var(--bg-elev);
+}
+
+.swarm-board-msg-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--ink-muted);
+  margin-bottom: 4px;
+}
+
+.swarm-board-author {
+  color: var(--accent, var(--ink));
+  font-weight: 600;
+}
+
+.swarm-board-msg-text {
+  font-size: 12px;
+  color: var(--ink);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.swarm-diff-box {
+  margin-top: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+}

@@ -14,11 +14,14 @@ import {
 } from './drawers.js';
 import { createEmptyGraph } from './graph.js';
 import {
+  applySwarmSandboxFromNode,
   bindHudEvents,
   organiseCurrentCanvas,
   refreshLlamaStatus,
+  renderSwarmBoardPanel,
   renderTopbarStatus,
   saveCurrentGraph,
+  toggleSwarmBoard,
   updateActiveModelLabels,
   updateBranchIndicator,
   updateControlsSummary,
@@ -29,11 +32,13 @@ import { closeFullscreenArtifact, configureNodes, renderCanvasNodes } from './no
 
 function loadCanvasIntoView() {
   state.selectedNodeIds.clear();
+  state.activeSwarmPromptId = null;
   renderCanvasNodes();
   applyViewportTransform();
   updateBranchIndicator();
   updateMultiSelectBar();
   updateOrganiseControls();
+  renderSwarmBoardPanel();
   if (Object.keys(state.graph?.nodes || {}).length > 0) {
     requestAnimationFrame(() => recentreCanvas());
   }
@@ -44,10 +49,15 @@ async function init() {
 
   configureNodes({
     onSelectionChanged: updateBranchIndicator,
-    onGraphChanged: updateBranchIndicator,
+    onGraphChanged: () => {
+      updateBranchIndicator();
+      renderSwarmBoardPanel();
+    },
     onPersistGraph: (opts) => saveCurrentGraph(opts),
     onNodeLayoutChanged: () => organiseCurrentCanvas({ isAuto: true, persist: false }),
     onMultiSelectChanged: updateMultiSelectBar,
+    onToggleSwarmBoard: (promptNodeId) => toggleSwarmBoard(promptNodeId),
+    onApplySwarmSandbox: (reasoningNodeId) => applySwarmSandboxFromNode(reasoningNodeId),
   });
 
   configureDrawers({

@@ -329,5 +329,71 @@ describe('server.mjs HTTP security integration', () => {
     });
     assert.equal(okRes.status, 200);
     assert.match(okRes.body, /Security Verified/);
+
+    // 6. Standard endpoints still enforce the 2 MiB default limit (413)
+    const oversizedPayload = 'x'.repeat(2 * 1024 * 1024 + 1024);
+    const smallLimitRes = await rawHttpRequest({
+      port: PORT,
+      path: '/api/folders',
+      method: 'POST',
+      headers: {
+        Host: `127.0.0.1:${PORT}`,
+        Origin: `http://127.0.0.1:${PORT}`,
+        'X-Loom-Token': token,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ name: oversizedPayload }),
+    });
+    assert.equal(smallLimitRes.status, 413);
+
+    // 7. /api/chat and /api/chat/compact accept >2 MiB payloads (e.g. prompt + images)
+    const largeImageDataUrl = `data:image/png;base64,${'A'.repeat(2 * 1024 * 1024 + 1024)}`;
+    const largeChatRes = await rawHttpRequest({
+      port: PORT,
+      path: '/api/chat',
+      method: 'POST',
+      headers: {
+        Host: `127.0.0.1:${PORT}`,
+        Origin: `http://127.0.0.1:${PORT}`,
+        'X-Loom-Token': token,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: 'test-model',
+        messages: [
+          {
+            role: 'user',
+            content: 'Describe this attached image',
+            images: [largeImageDataUrl],
+            attachments: [],
+          },
+        ],
+      }),
+    });
+    assert.equal(largeChatRes.status, 200);
+    assert.match(largeChatRes.headers['content-type'] || '', /text\/event-stream/);
+
+    const largeCompactRes = await rawHttpRequest({
+      port: PORT,
+      path: '/api/chat/compact',
+      method: 'POST',
+      headers: {
+        Host: `127.0.0.1:${PORT}`,
+        Origin: `http://127.0.0.1:${PORT}`,
+        'X-Loom-Token': token,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: 'test-model',
+        messages: [
+          {
+            role: 'user',
+            content: 'Describe this attached image',
+            images: [largeImageDataUrl],
+          },
+        ],
+      }),
+    });
+    assert.notEqual(largeCompactRes.status, 413);
   });
 });

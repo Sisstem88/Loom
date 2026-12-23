@@ -42,6 +42,7 @@ flowchart LR
 
 ### 3. Backend Agent Loop, Tools & Memory (`server.mjs`, `lib/`)
 - **Streaming Tool Loop (`lib/chat-agent.mjs`)**: Streams completions from `llama-server`, dispatches multi-round workspace and MCP tool calls, tracks touched files for `[ WORKSPACE FILE TREE ]` sidecars, and compacts long threads.
+- **Multi-Agent Swarm Mode (`lib/swarm.mjs`, `runSwarmTurn`)**: Orchestrates 2–4 equal workers concurrently across `llama-server` parallel slots with an asynchronous `post`/`read`/`wait` message board and isolated per-worker workspace snapshots (`/api/swarm/file`, `/api/swarm/apply`).
 - **Scoped Workspace Guardrails (`lib/workspace.mjs`)**: Resolves paths with `fs.realpath` containment checks (including nearest-existing-parent probing for dangling symlinks) and checks file size limits before reading so file listing, reading, editing, and writing stay safely inside `workspaceRoot`.
 - **Document & Image Attachments (`lib/attachments.mjs`)**: Extracts text from `.pdf` (`pdftotext`), `.docx` (`python3`), Markdown, CSV, JSON, and source files, or encodes images for multimodal `mmproj` models.
 - **MCP, Skills & Folder Memory (`lib/mcp-manager.mjs`, `lib/skills.mjs`, `lib/folder-memory.mjs`)**: Manages stdio/HTTP/SSE MCP servers, `/` slash-command `SKILL.md` workflows, and persistent cross-canvas project folder memory.
@@ -79,6 +80,7 @@ Loom/
 │   ├── models.mjs                 # Hardware telemetry, HF search/download & presets
 │   ├── server-security.mjs        # Host/Origin/token guards & CSP security headers
 │   ├── skills.mjs                 # SKILL.md parser & CRUD
+│   ├── swarm.mjs                  # Shared message board & isolated worker sandboxes
 │   └── workspace.mjs              # Scoped workspace file & shell tools
 ├── public/
 │   ├── artifact-frame.html        # Sandboxed iframe host for interactive artifacts
@@ -113,5 +115,6 @@ Loom/
     ├── models-lifecycle.test.mjs  # Model helper filtering, split shards, INI injection & cleanup tests
     ├── release-readiness.test.mjs # Documentation, neutral defaults & blank-slate server checks
     ├── server-security.test.mjs   # Host/Origin/token/CSP & malformed URL HTTP security tests
+    ├── swarm.test.mjs             # Swarm presets, message board, sandboxes & SSE integration tests
     └── workspace-security.test.mjs # Workspace CRUD, large-file guard & path-traversal tests
 ```

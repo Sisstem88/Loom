@@ -20,6 +20,7 @@ Loom lays out every conversation as an interactive spatial graph (DAG) running d
 
 * **Private by default:** Your prompts, workspace files, and local models stay on your own hardware. There are no accounts, no telemetry, and no cloud lock-in.
 * **Branch without context bleed:** Fork any Prompt or Reasoning node into separate paths. Context only pulls from the active path back to the root (`activeNodeId → root`), and Prune clears out dead ends cleanly.
+* **Multi-agent Swarm mode (model-gated):** When running a swarm-trained model such as [`HuggingFaceSwarms/SmolSwarm-9B`](https://huggingface.co/HuggingFaceSwarms/SmolSwarm-9B), Loom unlocks parallel worker nodes (2–4 equal sandboxed agents), a shared `post`/`read`/`wait` message board, a toggleable **Swarm Message Board** viewer, and one-click sandbox diff application.
 * **Live sandboxed outputs:** View interactive HTML apps, SVGs, offline Mermaid diagrams, Markdown, and syntax-highlighted code directly as resizable cards on the canvas.
 * **Full workspace and model control:** Give models scoped file and shell access, attach PDFs, DOCX files, or images, connect MCP servers, and manage your local GGUF models from one HUD.
 
@@ -102,6 +103,7 @@ Loom binds to `127.0.0.1` by default for single-user local use. When Workspace T
 
 ## Credits
 
+* **[`HuggingFaceSwarms/SmolSwarm-9B`](https://huggingface.co/HuggingFaceSwarms/SmolSwarm-9B)** by the **Hugging Face** team — multi-agent self-distilled model used for testing Loom's Swarm Mode ([Blog](https://huggingface.co/blog/smolswarm) · [Code](https://github.com/huggingface/smol-swarm) · [Legion](https://github.com/huggingface/legion) · [pi-swarm](https://github.com/huggingface/pi-swarm) · [GGUF Weights](https://huggingface.co/HuggingFaceSwarms/SmolSwarm-9B-GGUF) · [FineSwarms-Math](https://huggingface.co/datasets/HuggingFaceSwarms/FineSwarms-Math)).
 * **[Sculta](https://github.com/wrong-nebula/sculta)** by **[wrong-nebula](https://github.com/wrong-nebula)** — pure-Rust headless 3D CAD and mesh modelling engine (`sculta-3d` / `sculta-mcp`), shipped as a built-in default MCP server in Loom.
 
 ---

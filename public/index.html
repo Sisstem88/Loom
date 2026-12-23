@@ -172,6 +172,16 @@
           <button type="button" id="multi-expand-btn" class="branch-clear-btn" title="Expand selected cards">Expand</button>
           <button type="button" id="multi-clear-btn" class="branch-clear-btn" title="Clear multi-selection">✕</button>
         </div>
+        <div id="swarm-controls-pill" class="branch-indicator mono swarm-controls-pill" hidden>
+          <span class="swarm-dot" aria-hidden="true"></span>
+          <select id="swarm-agent-select" class="hud-select mono swarm-agent-select" title="Choose parallel swarm worker count (SmolSwarm models)" aria-label="Swarm worker count">
+            <option value="1">Solo (1)</option>
+            <option value="2">Swarm · 2</option>
+            <option value="3">Swarm · 3</option>
+            <option value="4" selected>Swarm · 4</option>
+          </select>
+          <button type="button" id="swarm-board-btn" class="branch-clear-btn" title="Toggle Swarm Message Board">Board (0)</button>
+        </div>
       </div>
 
       <div id="capability-notice" class="capability-notice" role="alert" hidden>
@@ -212,6 +222,19 @@
         <button type="button" id="stop-btn" class="stop-btn" hidden>Stop ■</button>
       </div>
     </footer>
+
+    <!-- Toggleable Swarm Message Board Panel (Swarm models only) -->
+    <aside id="swarm-board-panel" class="swarm-board-panel" aria-label="Swarm Message Board" hidden>
+      <div class="swarm-board-header">
+        <div>
+          <div class="swarm-board-kicker mono">[ SWARM MESSAGE BOARD ]</div>
+          <div id="swarm-board-title" class="swarm-board-title">No active swarm turn</div>
+        </div>
+        <button type="button" id="swarm-board-close-btn" class="icon-btn" title="Hide Message Board">✕</button>
+      </div>
+      <div id="swarm-board-agents" class="swarm-board-agents mono"></div>
+      <div id="swarm-board-messages" class="swarm-board-messages"></div>
+    </aside>
 
     <!-- Slide-Over Drawer Backdrop -->
     <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>

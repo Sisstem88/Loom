@@ -13,7 +13,7 @@ import {
 import { mcpManager } from './lib/mcp-manager.mjs';
 import { deleteSkill, listSkills, saveSkill } from './lib/skills.mjs';
 import { listWorkspaceTree, readWorkspaceFile, writeWorkspaceFile } from './lib/workspace.mjs';
-import { compactChatHistory, runChatTurn } from './lib/chat-agent.mjs';
+import { compactChatHistory, runChatTurn, runSwarmTurn } from './lib/chat-agent.mjs';
 import { summariseFolder } from './lib/folder-memory.mjs';
 import {
   applyOptimisedPreset,
@@ -23,11 +23,16 @@ import {
   getHardwareInfo,
   hasLlamaSystemdService,
   inspectHfRepo,
+  isSwarmModelId,
   listDownloads,
   listLocalModels,
   searchHfModels,
   startModelDownload,
 } from './lib/models.mjs';
+import {
+  DEFAULT_SWARM_SANDBOX_DIR,
+  applyAgentSandboxToWorkspace,
+} from './lib/swarm.mjs';
 import { ensureDagChat, isDagChat, resolveAncestorMessages } from './lib/dag.mjs';
 import { extractDocumentAttachment } from './lib/attachments.mjs';
 import {
@@ -43,6 +48,8 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const PORT = Number(process.env.LOOM_PORT) || 8084;
 const HOST = process.env.LOOM_HOST || '127.0.0.1';
 const SESSION_TOKEN = generateSessionToken();
+const DEFAULT_BODY_LIMIT = 2 * 1024 * 1024;
+const LARGE_BODY_LIMIT = 40 * 1024 * 1024;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -63,7 +70,7 @@ function sendJson(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
-async function readBody(req, maxBytes = 2 * 1024 * 1024) {
+async function readBody(req, maxBytes = DEFAULT_BODY_LIMIT) {
   const chunks = [];
   let totalBytes = 0;
   for await (const chunk of req) {
@@ -107,9 +114,10 @@ async function serveFile(res, filePath, { injectToken = false, extraHeaders = nu
   }
 }
 
-function buildModelCapabilities(model, props) {
+function buildModelCapabilities(model, props, slots = null) {
   const presetStr = typeof model?.status?.preset === 'string' ? model.status.preset : '';
   const hasMmprojPreset = /^\s*mmproj\s*=/m.test(presetStr);
+  const npMatch = presetStr.match(/^\s*(?:np|parallel)\s*=\s*(\d+)/m);
   const inputMods = Array.isArray(model?.architecture?.input_modalities)
     ? model.architecture.input_modalities
     : null;
@@ -131,10 +139,22 @@ function buildModelCapabilities(model, props) {
     ? Boolean(caps.supports_reasoning_effort || caps.supports_preserve_reasoning || hasThinkTags)
     : (template ? hasThinkTags : null);
 
+  const parallelSlots = Array.isArray(slots) && slots.length > 0
+    ? slots.length
+    : npMatch
+      ? Math.max(1, Number(npMatch[1]) || 1)
+      : 1;
+  const swarm =
+    isSwarmModelId(model?.id) ||
+    isSwarmModelId(presetStr) ||
+    isSwarmModelId(props?.model_alias);
+
   return {
     vision,
     tools,
     thinking,
+    swarm,
+    parallelSlots,
     reasoningEffortLevels: Array.isArray(caps?.reasoning_effort_levels)
       ? caps.reasoning_effort_levels
       : null,
@@ -158,6 +178,21 @@ async function getLlamaProps(llamaUrl, modelId) {
   }
 }
 
+async function getLlamaSlots(llamaUrl, modelId) {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1200);
+    const qs = modelId ? `?model=${encodeURIComponent(modelId)}` : '';
+    const res = await fetch(`${llamaUrl}/slots${qs}`, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const data = await res.json();
+    return Array.isArray(data) ? data : null;
+  } catch {
+    return null;
+  }
+}
+
 async function getLlamaStatus(llamaUrl) {
   try {
     const controller = new AbortController();
@@ -169,10 +204,13 @@ async function getLlamaStatus(llamaUrl) {
     const rawModels = Array.isArray(data?.data) ? data.data : [];
     const models = await Promise.all(
       rawModels.map(async (m) => {
-        const props = m?.status?.value === 'loaded' ? await getLlamaProps(llamaUrl, m.id) : null;
+        const isLoaded = m?.status?.value === 'loaded';
+        const [props, slots] = isLoaded
+          ? await Promise.all([getLlamaProps(llamaUrl, m.id), getLlamaSlots(llamaUrl, m.id)])
+          : [null, null];
         return {
           ...m,
-          capabilities: buildModelCapabilities(m, props),
+          capabilities: buildModelCapabilities(m, props, slots),
         };
       })
     );
@@ -302,6 +340,38 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/llama/load' && req.method === 'POST') {
       const { model } = await readBody(req);
       const settings = await readSettings();
+      try {
+        const listRes = await fetch(`${settings.llamaServerUrl}/v1/models`);
+        if (listRes.ok) {
+          const listData = await listRes.json().catch(() => ({}));
+          const loadedOthers = (listData?.data || []).filter(
+            (m) => m?.status?.value === 'loaded' && m.id !== model
+          );
+          if (loadedOthers.length > 0) {
+            for (const other of loadedOthers) {
+              await fetch(`${settings.llamaServerUrl}/models/unload`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ model: other.id }),
+              }).catch(() => {});
+            }
+            for (let i = 0; i < 20; i++) {
+              const checkRes = await fetch(`${settings.llamaServerUrl}/v1/models`).catch(() => null);
+              if (checkRes?.ok) {
+                const checkData = await checkRes.json().catch(() => ({}));
+                const stillLoaded = (checkData?.data || []).some(
+                  (m) => m?.status?.value === 'loaded' && m.id !== model
+                );
+                if (!stillLoaded) break;
+              }
+              await new Promise((r) => setTimeout(r, 150));
+            }
+          }
+        }
+      } catch {
+        // Proceed directly to load if pre-check fails
+      }
+
       const resp = await fetch(`${settings.llamaServerUrl}/models/load`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -466,7 +536,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ...dag, _convertedFromLegacy: wasLegacy });
       }
       if (req.method === 'PUT') {
-        const body = await readBody(req, 40 * 1024 * 1024);
+        const body = await readBody(req, LARGE_BODY_LIMIT);
         const payload = { ...body, id, updatedAt: Date.now() };
         delete payload._convertedFromLegacy;
         await fs.writeFile(chatPath, JSON.stringify(payload, null, 2), 'utf8');
@@ -509,6 +579,30 @@ const server = http.createServer(async (req, res) => {
       const { path: targetPath, content } = await readBody(req);
       const saved = await writeWorkspaceFile(settings.workspaceRoot, targetPath, content ?? '');
       return sendJson(res, 200, saved);
+    }
+
+    // Swarm sandbox inspection & apply endpoints
+    if (pathname === '/api/swarm/file' && req.method === 'GET') {
+      const turnId = String(reqUrl.searchParams.get('turnId') || '').trim();
+      const agentId = String(reqUrl.searchParams.get('agentId') || '').trim();
+      const filePath = reqUrl.searchParams.get('path') || '';
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(turnId) || !/^[a-zA-Z0-9_-]{1,64}$/.test(agentId)) {
+        return sendJson(res, 400, { error: 'Invalid turnId or agentId.' });
+      }
+      const sandboxDir = path.join(DEFAULT_SWARM_SANDBOX_DIR, turnId, agentId);
+      const data = await readWorkspaceFile(sandboxDir, filePath, 1, 2000);
+      return sendJson(res, 200, data);
+    }
+
+    if (pathname === '/api/swarm/apply' && req.method === 'POST') {
+      const settings = await readSettings();
+      const { turnId, agentId } = await readBody(req);
+      const result = await applyAgentSandboxToWorkspace({
+        turnId,
+        agentId,
+        workspaceRoot: settings.workspaceRoot,
+      });
+      return sendJson(res, 200, { ok: true, ...result });
     }
 
     // MCP endpoints
@@ -563,14 +657,14 @@ const server = http.createServer(async (req, res) => {
 
     // Document attachment text extraction
     if (pathname === '/api/attachments/extract' && req.method === 'POST') {
-      const body = await readBody(req, 40 * 1024 * 1024);
+      const body = await readBody(req, LARGE_BODY_LIMIT);
       const doc = await extractDocumentAttachment(body);
       return sendJson(res, 200, { attachment: doc });
     }
 
     // Compact chat history into summary
     if (pathname === '/api/chat/compact' && req.method === 'POST') {
-      const body = await readBody(req);
+      const body = await readBody(req, LARGE_BODY_LIMIT);
       const settings = await readSettings();
       const result = await compactChatHistory({
         settings,
@@ -583,7 +677,7 @@ const server = http.createServer(async (req, res) => {
 
     // Streaming Chat + Agent Loop (SSE)
     if (pathname === '/api/chat' && req.method === 'POST') {
-      const body = await readBody(req);
+      const body = await readBody(req, LARGE_BODY_LIMIT);
       const settings = await readSettings();
       const abortController = new AbortController();
       req.on('close', () => abortController.abort());
@@ -602,16 +696,33 @@ const server = http.createServer(async (req, res) => {
       };
 
       try {
-        await runChatTurn({
-          settings,
-          model: body.model,
-          chatId: body.chatId || null,
-          folderId: body.folderId || null,
-          messages: body.messages || [],
-          skillIds: body.skillIds || [],
-          signal: abortController.signal,
-          sendEvent,
-        });
+        if (body?.swarm?.enabled) {
+          await runSwarmTurn({
+            settings,
+            model: body.model,
+            chatId: body.chatId || null,
+            folderId: body.folderId || null,
+            messages: body.messages || [],
+            skillIds: body.skillIds || [],
+            agentCount: Number(body.swarm.agentCount) || 4,
+            turnId: body.swarm.turnId || null,
+            thinkingLevel: body.thinkingLevel || null,
+            signal: abortController.signal,
+            sendEvent,
+          });
+        } else {
+          await runChatTurn({
+            settings,
+            model: body.model,
+            chatId: body.chatId || null,
+            folderId: body.folderId || null,
+            messages: body.messages || [],
+            skillIds: body.skillIds || [],
+            thinkingLevel: body.thinkingLevel || null,
+            signal: abortController.signal,
+            sendEvent,
+          });
+        }
       } catch (err) {
         if (err?.name !== 'AbortError') {
           sendEvent('error', { message: err?.message || String(err) });

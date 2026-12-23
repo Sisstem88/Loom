@@ -164,6 +164,123 @@ export function addTurnNodes(graph, { parentId = null, promptText = '', images =
   return { promptNode, reasoningNode };
 }
 
+export function addSwarmTurnNodes(
+  graph,
+  {
+    parentId = null,
+    promptText = '',
+    images = [],
+    attachments = [],
+    skills = [],
+    thinkingLevel = 'off',
+    agentCount = 4,
+    turnId = null,
+  }
+) {
+  const effectiveParent = getEffectiveContextParentId(graph, parentId);
+  const parentNode = effectiveParent ? graph.nodes[effectiveParent] : null;
+  const now = Date.now();
+  const uid = `${now}_${Math.random().toString(36).slice(2, 6)}`;
+  const cleanTurnId = turnId || `swarm_${uid}`;
+  const count = Math.min(8, Math.max(2, Number(agentCount) || 4));
+
+  let promptX = 80;
+  let promptY = 120;
+  if (parentNode) {
+    const pBox = estimateNodeBox(parentNode);
+    promptX = pBox.x + pBox.w + 88;
+    promptY = pBox.y;
+  } else if (Object.keys(graph.nodes).length > 0) {
+    const maxY = Math.max(...Object.values(graph.nodes).map((n) => estimateNodeBox(n).y + estimateNodeBox(n).h));
+    promptX = 80;
+    promptY = maxY + 60;
+  }
+
+  const pPos = findNonOverlappingPos(graph, promptX, promptY, 340, 180);
+  const promptId = `node_p_${uid}`;
+  const agentStatuses = {};
+  for (let i = 0; i < count; i++) {
+    agentStatuses[`agent-${i + 1}`] = 'running';
+  }
+
+  const promptNode = {
+    id: promptId,
+    type: 'prompt',
+    subtype: 'swarm_task',
+    index: getNextNodeIndex(graph),
+    x: pPos.x,
+    y: pPos.y,
+    width: 340,
+    createdAt: now,
+    data: {
+      content: promptText,
+      images: [...images],
+      attachments: [...attachments],
+      skills: [...skills],
+      swarm: {
+        turnId: cleanTurnId,
+        agentCount: count,
+        boardMessages: [],
+        agentStatuses,
+      },
+    },
+  };
+  graph.nodes[promptId] = promptNode;
+
+  if (parentNode) {
+    graph.edges.push({
+      id: `edge_${parentNode.id}_${promptId}`,
+      from: parentNode.id,
+      to: promptId,
+      fromPort: 'right',
+      toPort: 'left',
+    });
+  }
+
+  const reasoningNodesByAgent = {};
+  const workerX = pPos.x + 340 + 88;
+  for (let i = 0; i < count; i++) {
+    const agentId = `agent-${i + 1}`;
+    const rPos = findNonOverlappingPos(graph, workerX, pPos.y + i * 320, 440, 280);
+    const rId = `node_r_${uid}_${agentId}`;
+    const rNode = {
+      id: rId,
+      type: 'reasoning',
+      subtype: 'swarm_worker',
+      index: getNextNodeIndex(graph),
+      x: rPos.x,
+      y: rPos.y,
+      width: 440,
+      createdAt: now,
+      data: {
+        agentId,
+        swarmTurnId: cleanTurnId,
+        swarmPromptId: promptId,
+        content: '',
+        reasoning: '',
+        toolEvents: [],
+        speedText: '',
+        thinkingLevel,
+        sandboxDiff: null,
+        appliedToWorkspace: false,
+        _streaming: true,
+      },
+    };
+    graph.nodes[rId] = rNode;
+    graph.edges.push({
+      id: `edge_${promptId}_${rId}`,
+      from: promptId,
+      to: rId,
+      fromPort: 'right',
+      toPort: 'left',
+    });
+    reasoningNodesByAgent[agentId] = rNode;
+  }
+
+  graph.activeNodeId = reasoningNodesByAgent['agent-1']?.id || promptId;
+  return { promptNode, reasoningNodesByAgent, turnId: cleanTurnId };
+}
+
 export function upsertSidecarNodes(graph, reasoningId, { touchedFiles = [], artifacts = [] }) {
   const rNode = graph?.nodes?.[reasoningId];
   if (!rNode) return [];

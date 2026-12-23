@@ -1,4 +1,4 @@
-import { api, el, escapeHtml, getSessionToken, state } from './api.js';
+import { api, el, escapeHtml, formatTime, getSessionToken, state } from './api.js';
 import { extractArtifactsFromText } from './artifacts.js';
 import { focusNodeInView, recentreCanvas } from './canvas.js';
 import {
@@ -9,6 +9,7 @@ import {
   refreshWorkspaceTree,
 } from './drawers.js';
 import {
+  addSwarmTurnNodes,
   addTurnNodes,
   extractTouchedFilesFromToolEvents,
   getEffectiveContextParentId,
@@ -164,16 +165,136 @@ export function getActiveModelCapabilities() {
     }
   }
 
+  const fallbackSwarm = /smol[-_]?swarm/i.test(activeId);
   return {
     modelId: activeId,
     vision,
     tools: typeof caps.tools === 'boolean' ? caps.tools : null,
     thinking: typeof caps.thinking === 'boolean' ? caps.thinking : null,
+    swarm: typeof caps.swarm === 'boolean' ? caps.swarm : fallbackSwarm,
+    parallelSlots: Number(caps.parallelSlots) || 1,
   };
 }
 
 export function activeModelSupportsVision() {
   return getActiveModelCapabilities().vision;
+}
+
+function findSwarmPromptNode(promptId = null) {
+  const nodes = Object.values(state.graph?.nodes || {});
+  if (promptId && state.graph?.nodes?.[promptId]?.data?.swarm) {
+    return state.graph.nodes[promptId];
+  }
+  if (state.activeSwarmPromptId && state.graph?.nodes?.[state.activeSwarmPromptId]?.data?.swarm) {
+    return state.graph.nodes[state.activeSwarmPromptId];
+  }
+  const swarmPrompts = nodes
+    .filter((n) => n.type === 'prompt' && n.data?.swarm)
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  return swarmPrompts[0] || null;
+}
+
+export function renderSwarmBoardPanel() {
+  const panel = el('swarm-board-panel');
+  const titleEl = el('swarm-board-title');
+  const agentsEl = el('swarm-board-agents');
+  const msgsEl = el('swarm-board-messages');
+  const boardBtn = el('swarm-board-btn');
+  if (!panel || !titleEl || !agentsEl || !msgsEl) return;
+
+  const promptNode = findSwarmPromptNode();
+  const swarm = promptNode?.data?.swarm || null;
+  const messages = Array.isArray(swarm?.boardMessages) ? swarm.boardMessages : [];
+
+  if (boardBtn) {
+    boardBtn.textContent = `Board (${messages.length})`;
+    boardBtn.classList.toggle('active', !panel.hidden);
+  }
+
+  if (!swarm) {
+    titleEl.textContent = 'No active swarm turn';
+    agentsEl.innerHTML = '';
+    msgsEl.innerHTML = '<div class="swarm-board-empty">Run a prompt with a Swarm model (e.g. SmolSwarm-9B) to view live teammate coordination here.</div>';
+    return;
+  }
+
+  const promptPreview = String(promptNode.data?.content || '').trim().replace(/\s+/g, ' ').slice(0, 64);
+  titleEl.textContent = promptPreview || `Swarm ×${swarm.agentCount || 4}`;
+
+  const statuses = swarm.agentStatuses || {};
+  agentsEl.innerHTML = '';
+  for (const [agentId, status] of Object.entries(statuses)) {
+    const chip = document.createElement('span');
+    chip.className = `swarm-agent-chip status-${status}`;
+    chip.textContent = `${agentId}: ${status}`;
+    agentsEl.appendChild(chip);
+  }
+
+  msgsEl.innerHTML = '';
+  if (messages.length === 0) {
+    msgsEl.innerHTML = '<div class="swarm-board-empty">Waiting for agents to post on the board...</div>';
+  } else {
+    for (const m of messages) {
+      const item = document.createElement('div');
+      item.className = 'swarm-board-msg';
+      item.innerHTML = `
+        <div class="swarm-board-msg-meta mono">
+          <span class="swarm-board-author">${escapeHtml(m.agentId || 'agent')}</span>
+          <span>#${escapeHtml(String(m.seq || ''))} · ${escapeHtml(formatTime(m.timestamp))}</span>
+        </div>
+        <div class="swarm-board-msg-text"></div>
+      `;
+      item.querySelector('.swarm-board-msg-text').textContent = m.text || '';
+      msgsEl.appendChild(item);
+    }
+    msgsEl.scrollTop = msgsEl.scrollHeight;
+  }
+}
+
+export function toggleSwarmBoard(promptNodeId = null) {
+  const panel = el('swarm-board-panel');
+  if (!panel) return;
+  if (promptNodeId) {
+    if (state.activeSwarmPromptId === promptNodeId && !panel.hidden) {
+      panel.hidden = true;
+    } else {
+      state.activeSwarmPromptId = promptNodeId;
+      panel.hidden = false;
+    }
+  } else {
+    panel.hidden = !panel.hidden;
+  }
+  renderSwarmBoardPanel();
+  if (promptNodeId) updateSingleNode(promptNodeId);
+}
+
+export async function applySwarmSandboxFromNode(reasoningNodeId) {
+  const node = state.graph?.nodes?.[reasoningNodeId];
+  if (!node?.data?.swarmTurnId || !node?.data?.agentId) return;
+  try {
+    const res = await api('/api/swarm/apply', {
+      method: 'POST',
+      body: JSON.stringify({
+        turnId: node.data.swarmTurnId,
+        agentId: node.data.agentId,
+      }),
+    });
+    for (const n of Object.values(state.graph?.nodes || {})) {
+      if (n.type === 'reasoning' && n.data?.swarmTurnId === node.data.swarmTurnId) {
+        n.data.appliedToWorkspace = n.id === node.id;
+        updateSingleNode(n.id);
+      }
+    }
+    clearFilePreviewCache();
+    await refreshWorkspaceTree().catch(() => {});
+    await saveCurrentGraph({ refreshList: false }).catch(() => {});
+    const total = (res.appliedFiles?.length || 0) + (res.removedFiles?.length || 0);
+    if (total === 0) {
+      alert(`No file changes to apply from ${node.data.agentId}.`);
+    }
+  } catch (err) {
+    alert(`Failed to apply sandbox from ${node.data.agentId}: ${err.message}`);
+  }
 }
 
 export function applyModelCapabilityUI() {
@@ -208,6 +329,21 @@ export function applyModelCapabilityUI() {
       ? `${caps.modelId || 'Current model'} does not support thinking mode`
       : '';
   }
+
+  const swarmPill = el('swarm-controls-pill');
+  const boardPanel = el('swarm-board-panel');
+  if (swarmPill) {
+    swarmPill.hidden = !caps.swarm;
+    if (caps.swarm) {
+      swarmPill.title =
+        caps.parallelSlots > 1
+          ? `Multi-agent Swarm enabled (${caps.parallelSlots} parallel GPU slots)`
+          : 'Swarm model active (preset uses 1 slot; switch to -swarm preset for parallel GPU slots)';
+    } else if (boardPanel) {
+      boardPanel.hidden = true;
+    }
+  }
+  renderSwarmBoardPanel();
 }
 
 export function updateActiveModelLabels() {
@@ -675,6 +811,22 @@ export async function sendPrompt(overrideText) {
   state.graph.model = el('model-select').value || state.settings?.defaultModel || '';
 
   const effort = el('thinking-level-select')?.value || state.settings?.reasoningEffort || 'medium';
+  const requestedAgents = Number(el('swarm-agent-select')?.value || 4);
+  const swarmEnabled = Boolean(caps.swarm && requestedAgents >= 2);
+
+  if (swarmEnabled) {
+    await sendSwarmPrompt({
+      parentId,
+      requestMessages,
+      promptText: text,
+      images,
+      attachments,
+      effort,
+      agentCount: requestedAgents,
+    });
+    return;
+  }
+
   const { reasoningNode } = addTurnNodes(state.graph, {
     parentId,
     promptText: text,
@@ -743,10 +895,14 @@ export async function sendPrompt(overrideText) {
         folderId: state.graph.folderId || null,
         messages: requestMessages,
         skillIds: Array.from(state.selectedSkillIds),
+        thinkingLevel: effort,
       }),
     });
 
-    if (!res.ok) throw new Error(`Request failed (${res.status})`);
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.error || `Request failed (${res.status})`);
+    }
 
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -863,6 +1019,249 @@ export async function sendPrompt(overrideText) {
   }
 }
 
+async function sendSwarmPrompt({
+  parentId,
+  requestMessages,
+  promptText,
+  images,
+  attachments,
+  effort,
+  agentCount,
+}) {
+  const { promptNode, reasoningNodesByAgent, turnId } = addSwarmTurnNodes(state.graph, {
+    parentId,
+    promptText,
+    images,
+    attachments,
+    skills: Array.from(state.selectedSkillIds),
+    thinkingLevel: effort,
+    agentCount,
+  });
+
+  state.activeSwarmPromptId = promptNode.id;
+  renderCanvasNodes();
+  renderSwarmBoardPanel();
+  if (state.settings?.autoOrganiseOnChange) {
+    await organiseCurrentCanvas({ isAuto: true, persist: false });
+  }
+  focusNodeInView(promptNode.id);
+
+  el('send-btn').hidden = true;
+  el('stop-btn').hidden = false;
+  state.abortController = new AbortController();
+  renderTopbarStatus();
+
+  const lastSidecarByAgent = new Map();
+  const syncWorkerSidecars = (rNode, force = false) => {
+    if (!rNode) return;
+    const now = Date.now();
+    const touchedFiles = extractTouchedFilesFromToolEvents(rNode.data.toolEvents);
+    const artifacts = extractArtifactsFromText(rNode.data.content);
+    const sig = JSON.stringify({
+      f: touchedFiles.map((t) => `${t.path}:${t.action}`),
+      a: artifacts.map((a) => `${a.title}:${a.incomplete}:${a.content.length}`),
+    });
+    const prev = lastSidecarByAgent.get(rNode.id) || { at: 0, sig: '' };
+    if (!force && sig === prev.sig) return;
+    if (!force && now - prev.at < 900 && artifacts.some((a) => a.incomplete)) return;
+
+    lastSidecarByAgent.set(rNode.id, { at: now, sig });
+    const createdIds = upsertSidecarNodes(state.graph, rNode.id, { touchedFiles, artifacts });
+    if (createdIds.length > 0) {
+      renderCanvasNodes();
+    } else {
+      for (const edge of state.graph.edges) {
+        if (edge.from === rNode.id) {
+          const child = state.graph.nodes[edge.to];
+          if (child && (child.type === 'workspace_tree' || child.type === 'artifact')) {
+            updateSingleNode(child.id);
+          }
+        }
+      }
+    }
+  };
+
+  try {
+    const token = getSessionToken();
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { 'X-Loom-Token': token } : {}),
+      },
+      signal: state.abortController.signal,
+      body: JSON.stringify({
+        model: state.graph.model,
+        chatId: state.graph.id,
+        folderId: state.graph.folderId || null,
+        messages: requestMessages,
+        skillIds: Array.from(state.selectedSkillIds),
+        thinkingLevel: effort,
+        swarm: { enabled: true, agentCount, turnId },
+      }),
+    });
+
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.error || `Request failed (${res.status})`);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      let sepMatch;
+      while ((sepMatch = /\r?\n\r?\n/.exec(buffer)) !== null) {
+        const block = buffer.slice(0, sepMatch.index);
+        buffer = buffer.slice(sepMatch.index + sepMatch[0].length);
+        const lines = block.split(/\r?\n/);
+        let evName = 'message';
+        const dataLines = [];
+        for (const l of lines) {
+          if (l.startsWith('event:')) evName = l.slice(6).trim();
+          if (l.startsWith('data:')) dataLines.push(l.slice(5).trimStart());
+        }
+        const dataRaw = dataLines.join('\n').trim();
+        if (!dataRaw) continue;
+        const payload = JSON.parse(dataRaw);
+        const rNode = payload.agentId ? reasoningNodesByAgent[payload.agentId] : null;
+
+        if (evName === 'board_post') {
+          promptNode.data.swarm.boardMessages.push({
+            seq: payload.seq,
+            agentId: payload.agentId,
+            text: payload.text,
+            timestamp: payload.timestamp,
+          });
+          renderSwarmBoardPanel();
+          updateSingleNode(promptNode.id);
+        } else if (evName === 'delta_reasoning' && rNode) {
+          rNode.data.reasoning += payload.text;
+          updateSingleNode(rNode.id);
+        } else if (evName === 'delta_content' && rNode) {
+          rNode.data.content += payload.text;
+          updateSingleNode(rNode.id);
+          if (rNode.data.content.includes('<artifact')) syncWorkerSidecars(rNode, false);
+        } else if (evName === 'tool_call_progress' && rNode) {
+          const kb = (Number(payload.bytes || 0) / 1024).toFixed(1);
+          const existing = rNode.data.toolEvents.find((t) => t.id === payload.id);
+          if (existing) {
+            existing.name = payload.name || existing.name;
+            existing.status = `generating… (${kb} KB)`;
+          } else {
+            rNode.data.toolEvents.push({
+              id: payload.id,
+              name: payload.name || 'tool',
+              args: null,
+              status: `generating… (${kb} KB)`,
+              result: '',
+            });
+          }
+          updateSingleNode(rNode.id);
+        } else if (evName === 'tool_call_start' && rNode) {
+          if (payload.name === 'message_board_wait' || payload.name === 'wait') {
+            promptNode.data.swarm.agentStatuses[payload.agentId] = 'waiting';
+            renderSwarmBoardPanel();
+          }
+          const existing = rNode.data.toolEvents.find((t) => t.id === payload.id);
+          if (existing) {
+            existing.name = payload.name;
+            existing.args = payload.args;
+            existing.status = 'running...';
+          } else {
+            rNode.data.toolEvents.push({
+              id: payload.id,
+              name: payload.name,
+              args: payload.args,
+              status: 'running...',
+              result: '',
+            });
+          }
+          updateSingleNode(rNode.id);
+        } else if (evName === 'tool_call_result' && rNode) {
+          if (payload.name === 'message_board_wait' || payload.name === 'wait') {
+            promptNode.data.swarm.agentStatuses[payload.agentId] = 'running';
+            renderSwarmBoardPanel();
+          }
+          const item = rNode.data.toolEvents.find((t) => t.id === payload.id);
+          if (item) {
+            item.status = payload.isError ? 'error' : 'done';
+            item.isError = payload.isError;
+            item.result = payload.result;
+          }
+          updateSingleNode(rNode.id);
+          syncWorkerSidecars(rNode, true);
+        } else if (evName === 'swarm_agent_diff' && rNode) {
+          rNode.data.sandboxDiff = payload.diff;
+          updateSingleNode(rNode.id);
+        } else if (evName === 'timings' && rNode) {
+          if (payload.predicted_per_second) {
+            rNode.data.speedText = `${payload.predicted_per_second.toFixed(1)} tok/s · ${payload.predicted_n || 0} tokens`;
+          }
+        } else if (evName === 'agent_done' && rNode) {
+          delete rNode.data._streaming;
+          if (promptNode.data.swarm.agentStatuses[payload.agentId] !== 'error') {
+            promptNode.data.swarm.agentStatuses[payload.agentId] = 'done';
+          }
+          updateSingleNode(rNode.id);
+          syncWorkerSidecars(rNode, true);
+          renderSwarmBoardPanel();
+        } else if (evName === 'error') {
+          if (rNode) {
+            promptNode.data.swarm.agentStatuses[payload.agentId] = 'error';
+            rNode.data.content += `\n\n> **Error:** ${payload.message}`;
+            delete rNode.data._streaming;
+            updateSingleNode(rNode.id);
+          } else {
+            for (const worker of Object.values(reasoningNodesByAgent)) {
+              worker.data.content += `\n\n> **Error:** ${payload.message}`;
+              updateSingleNode(worker.id);
+            }
+          }
+          renderSwarmBoardPanel();
+        }
+      }
+    }
+
+    for (const rNode of Object.values(reasoningNodesByAgent)) {
+      delete rNode.data._streaming;
+      updateSingleNode(rNode.id);
+      syncWorkerSidecars(rNode, true);
+    }
+    if (state.settings?.autoOrganiseOnChange) {
+      await organiseCurrentCanvas({ isAuto: true, persist: false });
+    }
+    await saveCurrentGraph();
+    await refreshLlamaStatus();
+  } catch (err) {
+    for (const [aid, rNode] of Object.entries(reasoningNodesByAgent)) {
+      delete rNode.data._streaming;
+      if (err.name !== 'AbortError') {
+        promptNode.data.swarm.agentStatuses[aid] = 'error';
+        rNode.data.content += `\n\n> **Error:** ${err.message}`;
+      }
+      updateSingleNode(rNode.id);
+      syncWorkerSidecars(rNode, true);
+    }
+    renderSwarmBoardPanel();
+    await saveCurrentGraph().catch(() => {});
+  } finally {
+    for (const rNode of Object.values(reasoningNodesByAgent)) {
+      delete rNode.data._streaming;
+    }
+    el('send-btn').hidden = false;
+    el('stop-btn').hidden = true;
+    state.abortController = null;
+    renderTopbarStatus();
+    updateBranchIndicator();
+  }
+}
+
 export function bindHudEvents() {
   el('model-select').onchange = async (e) => {
     const chosen = e.target.value;
@@ -905,6 +1304,13 @@ export function bindHudEvents() {
   };
 
   el('clear-branch-btn').onclick = () => selectNode(null);
+  el('swarm-board-btn')?.addEventListener('click', () => toggleSwarmBoard());
+  el('swarm-board-close-btn')?.addEventListener('click', () => {
+    const panel = el('swarm-board-panel');
+    if (panel) panel.hidden = true;
+    renderSwarmBoardPanel();
+    if (state.activeSwarmPromptId) updateSingleNode(state.activeSwarmPromptId);
+  });
 
   el('organise-now-btn')?.addEventListener('click', () => {
     organiseCurrentCanvas({ persist: true, recentre: true });

@@ -29,6 +29,7 @@ export const state = {
   downloadPollTimer: null,
   inspectedRepo: null,
   workspaceFiles: [],
+  activeSwarmPromptId: null,
 };
 
 export const el = (id) => document.getElementById(id);
