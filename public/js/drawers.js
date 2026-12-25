@@ -1247,7 +1247,15 @@ export function bindDrawerEvents() {
       if (url) config.url = url;
       else {
         config.command = command;
-        config.args = argsRaw ? argsRaw.split(/\s+/) : [];
+        const parsedArgs = [];
+        if (argsRaw) {
+          const argRegex = /"([^"\\]*(?:\\.[^"\\]*)*)"|'([^']*)'|(\S+)/g;
+          let match;
+          while ((match = argRegex.exec(argsRaw)) !== null) {
+            parsedArgs.push(match[1] ?? match[2] ?? match[3]);
+          }
+        }
+        config.args = parsedArgs;
         if (envRaw) config.env = JSON.parse(envRaw);
       }
       await api('/api/mcp/server', {
